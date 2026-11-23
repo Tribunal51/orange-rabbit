@@ -427,8 +427,9 @@
       <h3>Modes</h3>
       <ul>
         <li><b>1 Player:</b> the CPU hides the atoms. Find them with the lowest score.</li>
-        <li><b>Versus:</b> each player secretly hides atoms for the other. First to guess the other's atoms wins.</li>
-        <li><b>Co-op race:</b> the CPU hides the atoms and both players share every ray result. First correct guess wins.</li>
+        <li><b>Versus:</b> each player secretly hides atoms for the other.</li>
+        <li><b>Co-op race:</b> the CPU hides the atoms and both players share every ray result.</li>
+        <li>In 2 player games, a player who finds all the atoms stops and waits. The game ends when both are done, and the lower score wins. Giving up adds 5 points for every atom.</li>
         <li><b>Turn by turn</b> alternates actions. <b>Simultaneous</b> lets both players act whenever they like.</li>
         <li><b>Online:</b> pick the settings, send the link, and play on two devices. You only see your own marks.</li>
       </ul>
@@ -496,11 +497,11 @@
         ? 'Both players share this screen.'
         : 'You get a link to send. You pick the settings and play as Player 1.';
       document.getElementById('gameHint').textContent = settings.game === 'versus'
-        ? 'Each player hides atoms for the other. First to find them wins.'
-        : 'The CPU hides the atoms. You share every ray result. First correct guess wins.';
+        ? 'Each player hides atoms for the other. Lowest score once both are done wins.'
+        : 'The CPU hides the atoms and you share every ray result. Lowest score once both are done wins.';
       document.getElementById('turnsHint').textContent = settings.turns === 'turn'
         ? 'Players take turns: fire one ray or make one guess.'
-        : 'Both players act whenever they like. Fastest correct guess wins.';
+        : 'Both players act whenever they like.';
     }
 
     function showScreen(id) {
@@ -532,7 +533,7 @@
 
     function newPlayer(index, boxIndex) {
       const name = settings.players === 1 ? 'You' : `Player ${index + 1}`;
-      return { index, name, boxIndex, marks: new Set(), score: 0, rays: 0, guesses: 0 };
+      return { index, name, boxIndex, marks: new Set(), score: 0, rays: 0, guesses: 0, solved: false, done: false };
     }
 
     function resetRound() {
@@ -697,17 +698,21 @@
     }
 
     function canAct(pi) {
-      if (gameOver) return false;
+      if (gameOver || players[pi].done) return false;
       if (!isTwoPlayer() || settings.turns === 'simul') return true;
       return currentPlayer === pi;
     }
 
     function turnWarning() {
-      return gameOver ? 'Game over.' : `It's ${players[currentPlayer].name}'s turn.`;
+      if (gameOver) return 'Game over.';
+      if (players.some(p => p.done && canControl(p.index))) return "You're done. Waiting for the other player to finish.";
+      return `It's ${players[currentPlayer].name}'s turn.`;
     }
 
     function endAction() {
-      if (isTwoPlayer() && settings.turns === 'turn' && !gameOver) currentPlayer = 1 - currentPlayer;
+      if (isTwoPlayer() && players.every(p => p.done)) { finishMatch(); return; }
+      const other = 1 - currentPlayer;
+      if (isTwoPlayer() && settings.turns === 'turn' && !players[other].done) currentPlayer = other;
       render();
     }
 
@@ -723,6 +728,14 @@
       if (!canAct(pi)) { setMessage(turnWarning(), 'warn'); return; }
       if (isGuest()) { sendToPeer({ type: 'guess', marks: [...players[pi].marks] }); return; }
       submitGuess(pi);
+    }
+
+    function onGiveUpClick(pi) {
+      if (!canControl(pi)) return;
+      if (!canAct(pi)) { setMessage(turnWarning(), 'warn'); return; }
+      if (!confirm(`Give up? You get ${settings.atoms * WRONG_ATOM_PENALTY} penalty points and stop playing.`)) return;
+      if (isGuest()) { sendToPeer({ type: 'giveup' }); return; }
+      giveUpRound(pi);
     }
 
     function fireRay(pi, port) {
@@ -756,7 +769,7 @@
 
     function toggleMark(pi, cell) {
       const player = players[pi];
-      if (gameOver || !canControl(pi)) return;
+      if (gameOver || player.done || !canControl(pi)) return;
       if (player.marks.has(cell)) { player.marks.delete(cell); render(); return; }
       if (player.marks.size >= settings.atoms) {
         setMessage(`You can only mark ${settings.atoms} squares. Remove one first.`, 'warn');
@@ -775,8 +788,12 @@
       const who = isTwoPlayer() ? `${player.name}: ` : '';
       const guessDetails = { kind: 'guess', cells: [...player.marks] };
       if (correct === settings.atoms) {
-        recordMove(pi, `${who}guessed all ${settings.atoms} atoms correctly.`, guessDetails);
-        declareWinner(pi);
+        recordMove(pi, `${who}guessed all ${settings.atoms} atoms correctly.`, { ...guessDetails, solved: true });
+        if (!isTwoPlayer()) { declareWinner(pi); return; }
+        player.solved = true;
+        player.done = true;
+        announce(`${player.name} found all ${settings.atoms} atoms with ${player.score} points.`, 'good');
+        endAction();
         return;
       }
       const wrong = settings.atoms - correct;
@@ -793,6 +810,27 @@
       render();
     }
 
+    function giveUpRound(pi) {
+      const player = players[pi];
+      if (!canAct(pi)) return;
+      const penalty = settings.atoms * WRONG_ATOM_PENALTY;
+      player.score += penalty;
+      player.done = true;
+      announce(`${player.name} gave up. +${penalty} penalty.`, 'warn');
+      recordMove(pi, publicMessage.text, { kind: 'giveup' });
+      endAction();
+    }
+
+    function finishMatch() {
+      gameOver = true;
+      const [first, second] = players;
+      winner = first.score === second.score ? null : (first.score < second.score ? first.index : second.index);
+      announce(winner === null
+        ? `Both done. It's a tie at ${first.score} points.`
+        : `Both done. ${players[winner].name} wins with the lower score.`, 'good');
+      render();
+    }
+
     function readBestScore() {
       try { return Number(localStorage.getItem(BEST_SCORE_KEY_PREFIX + settings.atoms)) || null; } catch (_) { return null; }
     }
@@ -805,14 +843,10 @@
       gameOver = true;
       winner = pi;
       const player = players[pi];
-      if (isTwoPlayer()) {
-        announce(`${player.name} found all ${settings.atoms} atoms.`, 'good');
-      } else {
-        const best = readBestScore();
-        const isNewBest = best === null || player.score < best;
-        if (isNewBest) saveBestScore(player.score);
-        announce(isNewBest ? 'New best score!' : `Best score for ${settings.atoms} atoms: ${best}.`, 'good');
-      }
+      const best = readBestScore();
+      const isNewBest = best === null || player.score < best;
+      if (isNewBest) saveBestScore(player.score);
+      announce(isNewBest ? 'New best score!' : `Best score for ${settings.atoms} atoms: ${best}.`, 'good');
       render();
     }
 
@@ -837,6 +871,11 @@
       const el = document.getElementById('result');
       if (!gameOver) { el.classList.add('hidden'); return; }
       el.classList.remove('hidden');
+      if (winner === null && isTwoPlayer()) {
+        el.className = 'result';
+        el.innerHTML = `<h2>It's a tie</h2><p>Both players scored ${players[0].score}.</p>`;
+        return;
+      }
       if (winner === null) {
         el.className = 'result lose';
         el.innerHTML = '<h2>Revealed</h2><p>Grey atoms with a red outline were the ones you missed.</p>';
@@ -871,7 +910,7 @@
     function historyCellClass(player, box, cell) {
       const move = moveLog[historyViewIdx];
       const isAtom = box.atoms.has(cell);
-      const canSeeGuess = !isOnline() || move.by === myIndex || gameOver;
+      const canSeeGuess = gameOver || (isOnline() ? move.by === myIndex : !move.solved);
       const guessed = move.kind === 'guess' && move.by === player.index && canSeeGuess && (move.cells || []).includes(cell);
       if (guessed) return !gameOver ? ' mark' : (isAtom ? ' correct' : ' wrong');
       return gameOver && isAtom ? ' atom' : '';
@@ -879,7 +918,8 @@
 
     function cellClass(player, box, cell) {
       if (isViewingHistory()) return historyCellClass(player, box, cell);
-      const showMarks = !isOnline() || player.index === myIndex || gameOver;
+      const ownMarksOnline = isOnline() && player.index === myIndex;
+      const showMarks = gameOver || ownMarksOnline || (!isOnline() && !player.solved);
       const marked = showMarks && player.marks.has(cell);
       if (!gameOver) return marked ? ' mark' : '';
       const isAtom = box.atoms.has(cell);
@@ -912,7 +952,8 @@
 
       const sub = document.createElement('div');
       sub.className = 'panel-sub';
-      sub.textContent = `${boardSubtitle(player)} · ${player.rays} ray${player.rays === 1 ? '' : 's'} · ${player.guesses} guess${player.guesses === 1 ? '' : 'es'}`;
+      const status = player.solved ? 'Solved · ' : (player.done ? 'Gave up · ' : '');
+      sub.textContent = `${status}${boardSubtitle(player)} · ${player.rays} ray${player.rays === 1 ? '' : 's'} · ${player.guesses} guess${player.guesses === 1 ? '' : 'es'}`;
       panel.appendChild(sub);
 
       const board = document.createElement('div');
@@ -933,11 +974,11 @@
       guessBtn.disabled = !active || player.marks.size !== settings.atoms;
       guessBtn.onclick = () => onGuessClick(player.index);
       actions.appendChild(guessBtn);
-      if (!isTwoPlayer() && !gameOver) {
+      if (!gameOver && !player.done) {
         const giveUpBtn = document.createElement('button');
         giveUpBtn.className = 'ghostBtn';
-        giveUpBtn.textContent = 'Reveal';
-        giveUpBtn.onclick = giveUp;
+        giveUpBtn.textContent = isTwoPlayer() ? 'Give up' : 'Reveal';
+        giveUpBtn.onclick = isTwoPlayer() ? () => onGiveUpClick(player.index) : giveUp;
         actions.appendChild(giveUpBtn);
       }
       panel.appendChild(actions);
@@ -1196,6 +1237,7 @@
         boxes: boxes.map(b => ({ ports: b.ports, detourCount: b.detourCount, atoms: gameOver ? [...b.atoms] : [] })),
         players: players.map(p => ({
           name: p.name, boxIndex: p.boxIndex, score: p.score, rays: p.rays, guesses: p.guesses,
+          solved: p.solved, done: p.done,
           marks: gameOver ? [...p.marks] : []
         }))
       });
@@ -1212,6 +1254,7 @@
       }
       if (!players[GUEST_INDEX] || boxes.some(b => !b)) return;
       if (msg.type === 'fire') fireRay(GUEST_INDEX, msg.port);
+      if (msg.type === 'giveup') giveUpRound(GUEST_INDEX);
       if (msg.type === 'guess') {
         players[GUEST_INDEX].marks = new Set(msg.marks.slice(0, settings.atoms));
         submitGuess(GUEST_INDEX);
