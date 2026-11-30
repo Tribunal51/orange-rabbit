@@ -1,0 +1,959 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#22302a">
+  <title>Border Pincer</title>
+  <style>
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 16px/1.45 system-ui,sans-serif; background: #192320; color: #f5efdb; }
+body { min-height: 100vh; margin: 0; padding: 16px clamp(12px,4vw,36px) 30px; background: radial-gradient(ellipse at top,#343e34,#192320 65%,#141c19); }
+[hidden], .hidden { display: none !important; }
+h1,h2,p,figure { margin: 0; }
+a { color: #d6dfcf; text-underline-offset: 3px; }
+.homeLink { font-size: 13px; }
+#setupScreen, dialog { width: min(100%, 465px); border: 1px solid #506052; background: #22302a; border-radius: 16px; padding: clamp(18px,4vw,30px); }
+#setupScreen { margin: clamp(22px,9vh,76px) auto; }
+#setupScreen header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#setupScreen h1 { font: 500 clamp(32px,7vw,48px)/1.1 Georgia,serif; letter-spacing: -.04em; }
+#setupScreen p, dialog p { margin: 12px 0; color: #cfdbce; }
+#setupScreen fieldset { margin: 16px 0 8px; padding: 0; border: 0; }
+#setupScreen legend, #difficulty { display: block; margin: 8px 0; color: #cfdbce; }
+#setupScreen button, #setupScreen select, dialog button { color: inherit; padding: 8px 12px; border: 1px solid #596b5b; border-radius: 8px; background: #324238; font: inherit; cursor: pointer; }
+#setupScreen button[aria-pressed="true"] { outline: 2px solid #f4b667; outline-offset: -2px; }
+#setupScreen .primary, dialog button { margin-top: 12px; background: #f4c78a; color: #272c24; font-weight: 700; }
+dialog { max-width: 92vw; max-height: 85vh; color: #f5efdb; }
+dialog::backdrop { background: #09120ed9; }
+dialog h2 { font: 32px/1.1 Georgia,serif; }
+body:has(#proScreen:not(.hidden)) {
+  background: radial-gradient(ellipse at top, #343e34, #192320 65%, #141c19);
+}
+#proScreen {
+  --ink: #f5efdb;
+  --quiet: #c0caba;
+  --line: #506052;
+  --amber: #f4b667;
+  --teal: #88d6c5;
+  width: min(940px, 100%);
+  margin: 10px auto;
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+}
+.proHeader,
+.proScores,
+.proChoices {
+  display: flex;
+  align-items: center;
+}
+.proHeader,
+.proScores {
+  justify-content: space-between;
+  gap: 10px;
+}
+.proHeader {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.proHeader h1 {
+  font:
+    normal clamp(30px, 5vw, 55px)/1.08 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+}
+.proHeader button,
+.proBack,
+.proSecondary {
+  color: var(--quiet);
+  background: transparent !important;
+}
+#proScreen button {
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+#proScreen button:focus-visible {
+  outline: 3px solid #fff1ba;
+  outline-offset: 3px;
+}
+#proScreen button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.proLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr);
+  gap: clamp(15px, 4vw, 38px);
+  align-items: start;
+  margin-top: 20px;
+}
+.proMapCard {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  background: #22302a;
+}
+.proScores {
+  color: var(--quiet);
+  font-size: 13px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.proScores b {
+  font-size: 22px;
+  margin-inline: 3px;
+}
+.proAmber {
+  color: var(--amber);
+}
+.proTeal {
+  color: var(--teal);
+}
+#proMap {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 63vh;
+  margin: 6px auto;
+  overflow: visible;
+}
+#proMap g[data-active='true'] {
+  cursor: pointer;
+}
+#proMap text {
+  pointer-events: none;
+  font:
+    700 3.25px system-ui,
+    sans-serif;
+  fill: #f8f3e5;
+  paint-order: stroke;
+  stroke: #29352d;
+  stroke-width: 0.45;
+  stroke-linejoin: round;
+}
+#proLast,
+.proControls p {
+  font-size: 14px;
+  color: var(--quiet);
+  line-height: 1.5;
+}
+#proLast {
+  min-height: 23px;
+  padding: 5px 3px 0;
+}
+.proControls h2 {
+  font:
+    normal clamp(23px, 3.3vw, 31px)/1.15 Georgia,
+    serif;
+  margin-bottom: 8px;
+}
+.proControls p {
+  margin: 4px 0 12px;
+}
+.proChoices {
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 9px 0;
+}
+.proChoices button {
+  background: #344638;
+  color: var(--ink);
+}
+.proChoices [aria-pressed='true'] {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+#proAction {
+  background: #f4c78a;
+  color: #272c24;
+  font-weight: 700 !important;
+  display: block;
+  margin: 14px 0 8px;
+}
+.proControls .proSecondary,
+.proControls .proBack {
+  font-size: 13px !important;
+  margin: 4px 4px 0 0;
+}
+#proScreen [hidden] {
+  display: none !important;
+}
+@media (max-width: 660px) {
+  .proLayout {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  #proScreen {
+    margin: 3px auto 0;
+  }
+  #proMap {
+    max-height: 43vh;
+  }
+  .proMapCard {
+    padding: 7px;
+  }
+  .proControls h2 {
+    font-size: 24px;
+  }
+  .proChoices {
+    margin: 6px 0;
+  }
+  #proScreen button {
+    padding: 7px 11px;
+  }
+}
+
+</style>
+  <script>
+const BorderPincer = (() => {
+  const WIDTH = 5;
+  const COUNT = WIDTH * WIDTH;
+  const EXTENT = 100;
+  const SPACING = EXTENT / WIDTH;
+  const JITTER = 0.63;
+  const MIN_BORDER = 1;
+  const EPSILON = 1e-7;
+  const ROUNDS = 12;
+  const HARD_REPLIES = 4;
+  const HARD_MARGIN = 0.45;
+  const CLASH_COST = 3.5;
+  const SETUP_WEIGHT = 0.75;
+  const EMPTY = 0;
+
+  /** @typedef {{x:number,y:number,poly:number[][],neighbors:number[]}} Region */
+  /** @typedef {{from:number,to:number}} Move */
+  /** @typedef {{regions:Region[],owners:number[],banners:number[][],round:number,clashes:number[]}} State */
+
+  function clip(polygon, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const offset = ((a.x + b.x) * dx + (a.y + b.y) * dy) / 2;
+    const output = [];
+    for (let i = 0; i < polygon.length; i++) {
+      const start = polygon[i];
+      const end = polygon[(i + 1) % polygon.length];
+      const distance = start[0] * dx + start[1] * dy - offset;
+      const next = end[0] * dx + end[1] * dy - offset;
+      if (distance <= 0) output.push(start);
+      if ((distance <= 0) !== (next <= 0)) {
+        const t = distance / (distance - next);
+        output.push([start[0] + t * (end[0] - start[0]), start[1] + t * (end[1] - start[1])]);
+      }
+    }
+    return output;
+  }
+
+  function makeRegions(random) {
+    const sites = Array(COUNT);
+    for (let i = 0; i < Math.floor(COUNT / 2); i++) {
+      const x = (i % WIDTH + 0.5 + (random() - 0.5) * JITTER) * SPACING;
+      const y = (Math.floor(i / WIDTH) + 0.5 + (random() - 0.5) * JITTER) * SPACING;
+      sites[i] = { x, y };
+      sites[COUNT - 1 - i] = { x: EXTENT - x, y: EXTENT - y };
+    }
+    sites[Math.floor(COUNT / 2)] = { x: EXTENT / 2, y: EXTENT / 2 };
+    const regions = [];
+    for (const site of sites) {
+      let poly = [[0, 0], [EXTENT, 0], [EXTENT, EXTENT], [0, EXTENT]];
+      for (const other of sites) if (other !== site) poly = clip(poly, site, other);
+      const neighbors = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < MIN_BORDER) return null;
+        const x = (a[0] + b[0]) / 2;
+        const y = (a[1] + b[1]) / 2;
+        const distance = (x - site.x) ** 2 + (y - site.y) ** 2;
+        const neighbor = sites.findIndex(other => other !== site
+          && Math.abs((x - other.x) ** 2 + (y - other.y) ** 2 - distance) < EPSILON);
+        if (neighbor >= 0) neighbors.push(neighbor);
+      }
+      regions.push({ ...site, poly, neighbors: neighbors.sort((a, b) => a - b) });
+    }
+    return regions;
+  }
+
+  /** @param {number} seed @returns {State} */
+  function initial(seed = Date.now()) {
+    let sequence = seed >>> 0;
+    const random = () => {
+      sequence = (Math.imul(sequence, 1664525) + 1013904223) >>> 0;
+      return sequence / 0x100000000;
+    };
+    let regions;
+    do { regions = makeRegions(random); } while (!regions);
+    const west = [WIDTH, WIDTH * (WIDTH - 2)];
+    const banners = [west, west.map(i => COUNT - 1 - i)];
+    const owners = regions.map(() => EMPTY);
+    banners.forEach((pair, seat) => pair.forEach(i => { owners[i] = seat + 1; }));
+    return { regions, owners, banners, round: 1, clashes: [] };
+  }
+
+  /** @param {State} state @param {number} side @returns {Move[]} */
+  function legal(state, side) {
+    if (state.round > ROUNDS) return [];
+    const occupied = state.banners.flat();
+    return state.banners[side - 1].flatMap(from => {
+      const neighbors = state.regions[from].neighbors.filter(to => !occupied.includes(to));
+      if (side === 2) neighbors.reverse();
+      return neighbors.map(to => ({ from, to }));
+    });
+  }
+
+  function march(state, side, move) {
+    const banners = state.banners[side - 1];
+    if (!move) return { banners, claims: [], to: null };
+    const other = banners.find(index => index !== move.from);
+    const nextBanners = banners.map(index => index === move.from ? move.to : index);
+    const flanked = state.regions[other].neighbors.filter(index => state.regions[move.to].neighbors.includes(index));
+    return { banners: nextBanners, claims: [move.to, ...flanked], to: move.to };
+  }
+
+  /** @param {State} state @param {number} side @param {Move} move @returns {number[]} */
+  function preview(state, side, move) {
+    return march(state, side, move).claims.filter(i => !state.banners[2 - side].includes(i));
+  }
+
+  function settle(state, first, second) {
+    const round = state.round + 1;
+    if (first.to !== null && first.to === second.to) {
+      const clashes = [...new Set([...(state.clashes || []), first.to])];
+      return { ...state, round, clashes };
+    }
+    const owners = state.owners.slice();
+    const plans = [first, second];
+    for (const [seat, plan] of plans.entries()) {
+      const opponent = plans[1 - seat];
+      for (const index of plan.claims) {
+        if (opponent.banners.includes(index) || opponent.claims.includes(index)) continue;
+        owners[index] = seat + 1;
+      }
+    }
+    for (const [seat, plan] of plans.entries()) {
+      for (const index of plan.banners) owners[index] = seat + 1;
+    }
+    return { regions: state.regions, banners: plans.map(plan => plan.banners), owners, round, clashes: [] };
+  }
+
+  /** @param {State} state @param {Move|null} p1 @param {Move|null} p2 @returns {State} */
+  function resolve(state, p1, p2) {
+    if (state.round > ROUNDS) throw new RangeError('The campaign has ended.');
+    const plans = [p1, p2].map((move, seat) => {
+      const moves = legal(state, seat + 1);
+      if (move ? !moves.some(m => m.from === move.from && m.to === move.to) : !!moves.length) {
+        throw new RangeError('March a standard to an empty neighboring province.');
+      }
+      return march(state, seat + 1, move);
+    });
+    return settle(state, ...plans);
+  }
+
+  function planGain(state, side, plan) {
+    const guarded = state.banners[2 - side];
+    return plan.claims.reduce((sum, i) => {
+      if (guarded.includes(i) || state.owners[i] === side) return sum;
+      return sum + (state.owners[i] === EMPTY ? 1 : 2);
+    }, 0);
+  }
+
+  function bestNextMarch(state, side) {
+    let best = 0;
+    for (const move of legal(state, side)) best = Math.max(best, planGain(state, side, march(state, side, move)));
+    return best;
+  }
+
+  function campaignValue(state, side) {
+    const lead = state.owners.reduce((sum, owner) => sum + (owner === side) - (owner === 3 - side), 0);
+    if (state.round > ROUNDS) return lead;
+    return lead + SETUP_WEIGHT * (bestNextMarch(state, side) - bestNextMarch(state, 3 - side));
+  }
+
+  /** @param {State} state @param {number} side @param {string} level @param {() => number} rng @returns {Move|null} */
+  function choose(state, side, level, rng = Math.random) {
+    const available = legal(state, side);
+    if (!available.length) return null;
+    const fresh = available.filter(move => !state.clashes?.includes(move.to));
+    const moves = fresh.length ? fresh : available;
+    if (level === 'easy') return moves[Math.floor(rng() * moves.length)];
+    const opponent = 3 - side;
+    const plans = moves.map(move => march(state, side, move));
+    let scores = plans.map(plan => planGain(state, side, plan));
+    if (level === 'hard') {
+      const opposingMoves = legal(state, opponent);
+      if (!opposingMoves.length) opposingMoves.push(null);
+      const options = opposingMoves.map(move => march(state, opponent, move));
+      const gains = options.map(plan => planGain(state, opponent, plan));
+      const cutoff = gains.slice().sort((a, b) => b - a)[Math.min(gains.length, HARD_REPLIES) - 1];
+      const replies = options.filter((_, i) => gains[i] >= cutoff);
+      scores = plans.map(plan => {
+        const values = replies.map(reply => {
+          const next = side === 1 ? settle(state, plan, reply) : settle(state, reply, plan);
+          const lostMarch = state.round < ROUNDS && plan.to === reply.to;
+          return campaignValue(next, side) - (lostMarch ? CLASH_COST : 0);
+        });
+        const mean = values.reduce((a, b) => a + b, 0) / values.length;
+        return (mean + Math.min(...values)) / 2;
+      });
+    }
+    const floor = Math.max(...scores) - (level === 'hard' ? HARD_MARGIN : 0);
+    const best = moves.filter((_, index) => scores[index] >= floor);
+    return best[Math.floor(rng() * best.length)];
+  }
+
+  return { ROUNDS, initial, legal, preview, resolve, choose };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = BorderPincer;
+
+</script>
+</head>
+<body>
+<a class="homeLink" href="index.html">All games</a>
+<main id="setupScreen">
+  <header><h1>Border Pincer</h1><button type="button" onclick="showRules()">Rules</button></header>
+  <p>March one flag across a border. The provinces touching both of your flags can change sides.</p>
+  <fieldset><legend>Players</legend><div id="players">
+    <button type="button" value="cpu" aria-pressed="false" onclick="setPlayers(this.value)">Single player</button>
+    <button type="button" value="local" aria-pressed="true" onclick="setPlayers(this.value)">Two on one device</button>
+  </div></fieldset>
+  <label id="difficulty" hidden>CPU level <select onchange="cpuDifficulty=this.value"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+  <button type="button" class="primary" onclick="startBorderPincer()">Start game</button>
+</main>
+  <main id="proScreen" class="hidden">
+    <header class="proHeader"><h1>Border Pincer</h1><button type="button" onclick="showRules()">Rules</button></header>
+    <div class="proLayout">
+      <figure class="proMapCard">
+        <div class="proScores"><span class="proAmber">Amber <b id="proScore1"></b></span><span id="proRound"></span><span class="proTeal">Teal <b id="proScore2"></b></span></div>
+        <svg id="proMap" viewBox="-2 -2 104 104" role="img" aria-labelledby="proMapTitle proMapDesc">
+          <title id="proMapTitle">Province map</title><desc id="proMapDesc"></desc>
+          <defs><pattern id="proHatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(42)"><path d="M0 0V3" stroke="#fff1ad" stroke-width=".8"/></pattern></defs>
+          <g id="proLand"></g>
+        </svg>
+        <figcaption id="proLast" aria-live="polite"></figcaption>
+      </figure>
+      <section class="proControls">
+        <h2 id="proHeading"></h2>
+        <p id="proPrompt" aria-live="polite"></p>
+        <div id="proFlags" class="proChoices" aria-label="Choose a standard"></div>
+        <div id="proTargets" class="proChoices" aria-label="Choose a destination"></div>
+        <button id="proAction" type="button" onclick="actBorderPincer()"></button>
+        <button id="proDemo" class="proSecondary" type="button" onclick="demoBorderPincer()"></button>
+        <button class="proBack" type="button" onclick="backToSetup()">Back to setup</button>
+      </section>
+    </div>
+  </main>
+<dialog id="rules" aria-labelledby="rulesTitle">
+  <h2 id="rulesTitle">How to play</h2>
+  <p>Each player secretly chooses one of their two flags and marches it across a border. A province with a flag at the start of the round is off limits. Reveal both marches together.</p>
+  <p>You take the province you enter. You also take each province that touches both of your flag provinces. This is a pincer. A flag protects the province where it ends the round.</p>
+  <p>If both flags head for the same province, they stay put and the round ends. If both pincers reach a province, it keeps its owner. If neither of your flags can march, you pass.</p>
+  <p>After <span id="campaignLength"></span> rounds, the player with more provinces wins. Equal scores draw.</p>
+  <button type="button" onclick="document.getElementById('rules').close()">Got it</button>
+</dialog>
+<script>
+'use strict';
+
+let mode = 'local';
+let cpuDifficulty = 'medium';
+let phase = 'setup';
+
+function showRules() {
+  document.getElementById('campaignLength').textContent = BorderPincer.ROUNDS;
+  document.getElementById('rules').showModal();
+}
+
+function setPlayers(next) {
+  mode = next;
+  for (const button of document.querySelectorAll('#players button')) button.setAttribute('aria-pressed', String(button.value === mode));
+  document.getElementById('difficulty').hidden = mode !== 'cpu';
+}
+
+function backToSetup() {
+  phase = 'setup';
+  proGame = null;
+  document.getElementById('proScreen').classList.add('hidden');
+  document.getElementById('setupScreen').classList.remove('hidden');
+}
+
+const proSideNames = ['Neutral', 'Amber', 'Teal'];
+const proFills = ['#53604d', '#97643b', '#447f76'];
+const proColors = ['#aab09a', '#ffd18c', '#9af1dc'];
+const proSVG = 'http://www.w3.org/2000/svg';
+let proGame;
+
+function proElement(id) {
+  return document.getElementById(id);
+}
+
+function proShape(tag, attributes) {
+  const shape = document.createElementNS(proSVG, tag);
+  for (const [key, value] of Object.entries(attributes))
+    shape.setAttribute(key, String(value));
+  return shape;
+}
+
+function proProvince(index) {
+  return String.fromCharCode(65 + index);
+}
+
+function proScore(state, player) {
+  return state.owners.filter((owner) => owner === player).length;
+}
+
+function startBorderPincer() {
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  proGame = {
+    state: BorderPincer.initial(seed),
+    player: 1,
+    picks: {},
+    from: null,
+    to: null,
+    handoff: false,
+    demo: null,
+    last: '',
+  };
+  phase = 'playing';
+  proElement('setupScreen').classList.add('hidden');
+  proElement('proScreen').classList.remove('hidden');
+  renderBorderPincer();
+}
+
+function proOption(label, selected, click) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.setAttribute('aria-pressed', String(selected));
+  button.onclick = click;
+  return button;
+}
+
+function proSelect(from, to = null) {
+  proGame.from = from;
+  proGame.to = to;
+  renderBorderPincer();
+}
+
+function proPlanNotes(state, player, move) {
+  const pincers = BorderPincer.preview(state, player, move).filter(
+    (i) => i !== move.to,
+  );
+  return (
+    'March into ' +
+    proProvince(move.to) +
+    '. ' +
+    (pincers.length
+      ? 'Pincer ' + pincers.map(proProvince).join(', ') + ' if unopposed.'
+      : 'No pincer on the current board.')
+  );
+}
+
+function proTurnText(before, after, picks) {
+  const routes = [1, 2].map((side) =>
+    picks[side]
+      ? proSideNames[side] +
+        ' ' +
+        proProvince(picks[side].from) +
+        ' → ' +
+        proProvince(picks[side].to)
+      : proSideNames[side] + ' passed',
+  );
+  if (picks[1] && picks[2] && picks[1].to === picks[2].to)
+    return routes.join(' · ') + '. Same destination: both stayed home.';
+  const gains = [1, 2].map((side) =>
+    after.owners.reduce(
+      (n, owner, i) => n + Number(owner === side && before.owners[i] !== side),
+      0,
+    ),
+  );
+  return (
+    routes[0] +
+    ' gained ' +
+    gains[0] +
+    ' · ' +
+    routes[1] +
+    ' gained ' +
+    gains[1] +
+    '.'
+  );
+}
+
+function demoBorderPincer() {
+  if (proGame.demo?.result) {
+    proGame.demo = null;
+    return renderBorderPincer();
+  }
+  if (proGame.demo) {
+    proGame.demo.result = true;
+    return renderBorderPincer();
+  }
+  const state = proGame.state;
+  const mine = BorderPincer.legal(state, 1),
+    theirs = BorderPincer.legal(state, 2);
+  let best;
+  for (const move of mine) {
+    for (const reply of theirs) {
+      if (move.to === reply.to) continue;
+      const after = BorderPincer.resolve(state, move, reply);
+      const captured = BorderPincer.preview(state, 1, move).filter(
+        (i) => i !== move.to && state.owners[i] !== 1 && after.owners[i] === 1,
+      ).length;
+      if (!best || captured > best.captured)
+        best = { picks: { 1: move, 2: reply }, after, captured, result: false };
+    }
+  }
+  if (!best) return;
+  proGame.demo = best;
+  proGame.from = proGame.to = null;
+  renderBorderPincer();
+}
+
+function proEdgeKey(x, y) {
+  return x.toFixed(3) + '/' + y.toFixed(3);
+}
+
+function proBorders(state) {
+  const edges = new Map();
+  state.regions.forEach((region, index) => {
+    region.poly.forEach(([x, y], i) => {
+      const [nx, ny] = region.poly[(i + 1) % region.poly.length];
+      const key = [proEdgeKey(x, y), proEdgeKey(nx, ny)].sort().join(':');
+      const edge = edges.get(key) || { points: [x, y, nx, ny], owners: [] };
+      edge.owners.push(state.owners[index]);
+      edges.set(key, edge);
+    });
+  });
+  return [...edges.values()].filter(
+    (edge) =>
+      edge.owners.some(Boolean) &&
+      (edge.owners.length === 1 || edge.owners[0] !== edge.owners[1]),
+  );
+}
+
+function proFlag(x, y, side) {
+  const group = proShape('g', { transform: 'translate(' + x + ' ' + y + ')' });
+  group.append(
+    proShape('path', {
+      d: 'M-2 -4V2.6',
+      stroke: '#202a24',
+      'stroke-width': 1.2,
+      'stroke-linecap': 'round',
+    }),
+  );
+  group.append(
+    proShape('path', {
+      d:
+        side === 1
+          ? 'M-1.8 -4H3.9L1.4 -2L3.9 0H-1.8Z'
+          : 'M-1.8 -4L4.1 -1.8L-1.8 0.4Z',
+      fill: proColors[side],
+      stroke: '#26312a',
+      'stroke-width': 0.6,
+      'stroke-linejoin': 'round',
+    }),
+  );
+  group.setAttribute('pointer-events', 'none');
+  return group;
+}
+
+function proArrow(state, move, side) {
+  const a = state.regions[move.from],
+    b = state.regions[move.to];
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    length = Math.hypot(dx, dy);
+  const ux = dx / length,
+    uy = dy / length;
+  const endX = b.x - ux * 3,
+    endY = b.y - uy * 3;
+  const line = proShape('g', { 'pointer-events': 'none' });
+  line.append(
+    proShape('path', {
+      d: 'M' + (a.x + ux * 4) + ' ' + (a.y + uy * 4) + 'L' + endX + ' ' + endY,
+      fill: 'none',
+      stroke: proColors[side],
+      'stroke-width': 1.1,
+      'stroke-dasharray': '1.8 1',
+    }),
+  );
+  line.append(
+    proShape('path', {
+      d:
+        'M' +
+        endX +
+        ' ' +
+        endY +
+        'l' +
+        (-ux * 2.6 - uy * 1.3) +
+        ' ' +
+        (-uy * 2.6 + ux * 1.3) +
+        'l' +
+        uy * 2.6 +
+        ' ' +
+        -ux * 2.6 +
+        'Z',
+      fill: proColors[side],
+      stroke: '#27342b',
+      'stroke-width': 0.23,
+    }),
+  );
+  return line;
+}
+
+function drawProMap(board, legal) {
+  const { state, player, from, to, demo, handoff } = proGame;
+  const side = demo ? 1 : player;
+  const selected =
+    demo && !demo.result ? demo.picks[1] : to == null ? null : { from, to };
+  const expected = new Set(
+    selected ? BorderPincer.preview(state, side, selected) : [],
+  );
+  const destinations = new Set(
+    legal.filter((move) => move.from === from).map((move) => move.to),
+  );
+  const standards = new Set(legal.map((move) => move.from));
+  const pieces = [],
+    labels = [];
+  const map = proElement('proLand');
+  map.replaceChildren();
+  board.regions.forEach((region, i) => {
+    const owner = board.owners[i];
+    const flag = board.banners.findIndex((pair) => pair.includes(i)) + 1;
+    const group = proShape('g', {});
+    const text = proShape('title', {});
+    text.textContent =
+      proProvince(i) +
+      ', ' +
+      proSideNames[owner] +
+      (flag ? ' standard' : ' province');
+    group.append(text);
+    const points = region.poly.map((point) => point.join(',')).join(' ');
+    group.append(
+      proShape('polygon', {
+        points,
+        fill: proFills[owner],
+        stroke: '#323d33',
+        'stroke-width': 0.45,
+        'stroke-linejoin': 'round',
+      }),
+    );
+    if (expected.has(i) && i !== selected.to)
+      group.append(proShape('polygon', { points, fill: 'url(#proHatch)' }));
+    if (expected.has(i) && i === selected.to)
+      group.append(
+        proShape('polygon', { points, fill: '#f5c95e', 'fill-opacity': 0.56 }),
+      );
+    if (!demo && !handoff && (standards.has(i) || destinations.has(i))) {
+      group.dataset.active = 'true';
+      group.onclick = () =>
+        standards.has(i) ? proSelect(i) : proSelect(from, i);
+    }
+    if (i === from && !demo)
+      group.append(
+        proShape('circle', {
+          cx: region.x,
+          cy: region.y,
+          r: 5.4,
+          fill: 'none',
+          stroke: '#fff4cb',
+          'stroke-width': 0.9,
+        }),
+      );
+    if (destinations.has(i) && selected?.to !== i)
+      group.append(
+        proShape('circle', {
+          cx: region.x,
+          cy: region.y,
+          r: 3.4,
+          fill: 'none',
+          stroke: '#ffdf91',
+          'stroke-width': 0.65,
+          'stroke-dasharray': '1.4 .7',
+        }),
+      );
+    if (flag) pieces.push(proFlag(region.x, region.y - 0.6, flag));
+    const label = proShape('text', {
+      x: region.x,
+      y: region.y + (flag ? 4.8 : 1.1),
+      'text-anchor': 'middle',
+    });
+    label.textContent = proProvince(i);
+    labels.push(label);
+    map.append(group);
+  });
+  for (const {
+    points: [x, y, nx, ny],
+    owners,
+  } of proBorders(board)) {
+    map.append(
+      proShape('path', {
+        d: 'M' + x + ' ' + y + 'L' + nx + ' ' + ny,
+        stroke:
+          owners.includes(1) && owners.includes(2)
+            ? '#ffe7bc'
+            : proColors[owners.find(Boolean)],
+        'stroke-width': 0.85,
+        fill: 'none',
+        'pointer-events': 'none',
+      }),
+    );
+  }
+  const routes = demo
+    ? [demo.picks[1], demo.picks[2]]
+    : selected
+      ? [selected]
+      : [];
+  routes.forEach((move, i) =>
+    map.append(proArrow(state, move, demo ? i + 1 : side)),
+  );
+  map.append(...labels, ...pieces);
+  proElement('proMapDesc').textContent = board.regions
+    .map(
+      (_, i) =>
+        proProvince(i) +
+        ': ' +
+        proSideNames[board.owners[i]] +
+        (board.banners.some((pair) => pair.includes(i)) ? ' flag' : ''),
+    )
+    .join('. ');
+}
+
+function renderBorderPincer() {
+  const { state, player, from, to, handoff, demo } = proGame;
+  const finished = state.round > BorderPincer.ROUNDS;
+  const board = demo?.result ? demo.after : state;
+  const interactive = !finished && !handoff && !demo;
+  const legal = interactive ? BorderPincer.legal(state, player) : [];
+  drawProMap(board, legal);
+  const score1 = proScore(board, 1),
+    score2 = proScore(board, 2);
+  proElement('proScore1').textContent = score1;
+  proElement('proScore2').textContent = score2;
+  proElement('proRound').textContent = demo
+    ? 'Example'
+    : finished
+      ? 'Final score'
+      : 'Round ' + state.round + ' / ' + BorderPincer.ROUNDS;
+  const heading = proElement('proHeading'),
+    prompt = proElement('proPrompt'),
+    action = proElement('proAction'),
+    lesson = proElement('proDemo');
+  const flags = proElement('proFlags'),
+    targets = proElement('proTargets');
+  flags.replaceChildren();
+  targets.replaceChildren();
+  action.hidden = !!demo;
+  action.disabled = interactive && legal.length > 0 && to == null;
+  lesson.hidden =
+    finished ||
+    handoff ||
+    Object.keys(proGame.picks).length > 0 ||
+    !BorderPincer.legal(state, 1).length ||
+    !BorderPincer.legal(state, 2).length;
+  lesson.textContent = demo
+    ? demo.result
+      ? 'Back to game'
+      : 'Reveal example'
+    : 'Show one move';
+  proElement('proLast').textContent = demo
+    ? demo.result
+      ? proTurnText(state, board, demo.picks)
+      : 'Arrows show both marches. Stripes show where Amber can pincer.'
+    : proGame.last ||
+      'Flags protect their province. Own more land after ' +
+        BorderPincer.ROUNDS +
+        ' rounds to win.';
+  if (finished) {
+    heading.textContent =
+      score1 === score2
+        ? 'A draw'
+        : proSideNames[score1 > score2 ? 1 : 2] + ' wins';
+    prompt.textContent =
+      'Amber holds ' + score1 + ' provinces. Teal holds ' + score2 + '.';
+    action.textContent = 'Play again';
+    return;
+  }
+  if (demo) {
+    heading.textContent = demo.result
+      ? 'After both moves'
+      : 'One move, two plans';
+    prompt.textContent = demo.result
+      ? 'The scores and flags show the example result. Go back to play the original position.'
+      : proPlanNotes(state, 1, demo.picks[1]) +
+        ' Teal marches from ' +
+        proProvince(demo.picks[2].from) +
+        ' to ' +
+        proProvince(demo.picks[2].to) +
+        '.';
+    return;
+  }
+  if (handoff) {
+    heading.textContent = 'Pass to ' + proSideNames[player];
+    prompt.textContent =
+      'The move is hidden. Press ready when only you can see the map.';
+    action.textContent = 'I’m ready';
+    return;
+  }
+  heading.textContent = proSideNames[player] + ', plan a march';
+  if (!legal.length) {
+    prompt.textContent = 'Neither flag has an open neighbor.';
+    action.textContent = 'Pass this round';
+    return;
+  }
+  prompt.textContent =
+    to != null
+      ? proPlanNotes(state, player, { from, to })
+      : from == null
+        ? 'Choose one of your two flags.'
+        : 'Pick a neighboring province marked with a dotted ring.';
+  for (const flag of state.banners[player - 1]) {
+    const button = proOption('Flag ' + proProvince(flag), flag === from, () =>
+      proSelect(flag),
+    );
+    button.disabled = !legal.some((move) => move.from === flag);
+    flags.append(button);
+  }
+  for (const dest of legal.filter((move) => move.from === from))
+    targets.append(
+      proOption('March ' + proProvince(dest.to), dest.to === to, () =>
+        proSelect(from, dest.to),
+      ),
+    );
+  action.textContent =
+    to == null
+      ? 'Lock march'
+      : 'Lock ' + proProvince(from) + ' → ' + proProvince(to);
+}
+
+function actBorderPincer() {
+  const game = proGame,
+    state = game.state;
+  if (state.round > BorderPincer.ROUNDS) return startBorderPincer();
+  if (game.handoff) {
+    game.handoff = false;
+    return renderBorderPincer();
+  }
+  if (game.demo) return;
+  const canMarch = BorderPincer.legal(state, game.player).length > 0;
+  if (canMarch && (game.from == null || game.to == null)) return;
+  game.picks[game.player] = canMarch ? { from: game.from, to: game.to } : null;
+  game.from = game.to = null;
+  if (mode === 'cpu') game.picks[2] = BorderPincer.choose(state, 2, cpuDifficulty);
+  if (!(1 in game.picks) || !(2 in game.picks)) {
+    game.player = 3 - game.player;
+    game.handoff = true;
+    return renderBorderPincer();
+  }
+  const next = BorderPincer.resolve(state, game.picks[1], game.picks[2]);
+  game.last = proTurnText(state, next, game.picks);
+  game.state = next;
+  game.picks = {};
+  if (next.round > BorderPincer.ROUNDS) phase = 'over';
+  renderBorderPincer();
+}
+
+</script>
+</body>
+</html>

@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#22302a">
+  <title>Roads to Rule</title>
+  <style>
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 16px/1.45 system-ui,sans-serif; background: #192320; color: #f5efdb; }
+body { min-height: 100vh; margin: 0; padding: 16px clamp(12px,4vw,36px) 30px; background: radial-gradient(ellipse at top,#343e34,#192320 65%,#141c19); }
+[hidden], .hidden { display: none !important; }
+h1,h2,p,figure { margin: 0; }
+a { color: #d6dfcf; text-underline-offset: 3px; }
+.homeLink { font-size: 13px; }
+#setupScreen, dialog { width: min(100%, 465px); border: 1px solid #506052; background: #22302a; border-radius: 16px; padding: clamp(18px,4vw,30px); }
+#setupScreen { margin: clamp(22px,9vh,76px) auto; }
+#setupScreen header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#setupScreen h1 { font: 500 clamp(32px,7vw,48px)/1.1 Georgia,serif; letter-spacing: -.04em; }
+#setupScreen p, dialog p { margin: 12px 0; color: #cfdbce; }
+#setupScreen fieldset { margin: 16px 0 8px; padding: 0; border: 0; }
+#setupScreen legend, #difficulty { display: block; margin: 8px 0; color: #cfdbce; }
+#setupScreen button, #setupScreen select, dialog button { color: inherit; padding: 8px 12px; border: 1px solid #596b5b; border-radius: 8px; background: #324238; font: inherit; cursor: pointer; }
+#setupScreen button[aria-pressed="true"] { outline: 2px solid #f4b667; outline-offset: -2px; }
+#setupScreen .primary, dialog button { margin-top: 12px; background: #f4c78a; color: #272c24; font-weight: 700; }
+dialog { max-width: 92vw; max-height: 85vh; color: #f5efdb; }
+dialog::backdrop { background: #09120ed9; }
+dialog h2 { font: 32px/1.1 Georgia,serif; }
+body:has(#maxScreen:not(.hidden)) {
+  background: radial-gradient(ellipse at top, #343e34, #192320 65%, #141c19);
+}
+#maxScreen {
+  --ink: #f5efdb;
+  --quiet: #c0caba;
+  --line: #506052;
+  --amber: #f4b667;
+  --teal: #88d6c5;
+  width: min(940px, 100%);
+  margin: 10px auto;
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+}
+.proHeader,
+.proScores {
+  display: flex;
+  align-items: center;
+}
+.proHeader,
+.proScores {
+  justify-content: space-between;
+  gap: 10px;
+}
+.proHeader {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.proHeader h1 {
+  font:
+    normal clamp(30px, 5vw, 55px)/1.08 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+}
+.proHeader button,
+.proBack,
+.proSecondary {
+  color: var(--quiet);
+  background: transparent !important;
+}
+#maxScreen button {
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+#maxScreen button:focus-visible {
+  outline: 3px solid #fff1ba;
+  outline-offset: 3px;
+}
+#maxScreen button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.proLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr);
+  gap: clamp(15px, 4vw, 38px);
+  align-items: start;
+  margin-top: 20px;
+}
+.proMapCard {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  background: #22302a;
+}
+.proScores {
+  color: var(--quiet);
+  font-size: 13px;
+  padding: 0 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.proScores b {
+  font-size: 22px;
+  margin-inline: 3px;
+}
+.proAmber {
+  color: var(--amber);
+}
+.proTeal {
+  color: var(--teal);
+}
+#maxMap {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 63vh;
+  margin: 6px auto;
+  overflow: visible;
+}
+#maxLast,
+.proControls p {
+  font-size: 14px;
+  color: var(--quiet);
+  line-height: 1.5;
+}
+#maxLast {
+  min-height: 23px;
+  padding: 5px 3px 0;
+}
+.proControls h2 {
+  font:
+    normal clamp(23px, 3.3vw, 31px)/1.15 Georgia,
+    serif;
+  margin-bottom: 8px;
+}
+.proControls p {
+  margin: 4px 0 12px;
+}
+#maxAction {
+  background: #f4c78a;
+  color: #272c24;
+  font-weight: 700 !important;
+  display: block;
+  margin: 14px 0 8px;
+}
+.proControls .proSecondary,
+.proControls .proBack {
+  font-size: 13px !important;
+  margin: 4px 4px 0 0;
+}
+#maxScreen [hidden] {
+  display: none !important;
+}
+@media (max-width: 660px) {
+  .proLayout {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  #maxScreen {
+    margin: 3px auto 0;
+  }
+  #maxMap {
+    max-height: 43vh;
+  }
+  .proMapCard {
+    padding: 7px;
+  }
+  .proControls h2 {
+    font-size: 24px;
+  }
+  #maxScreen button {
+    padding: 7px 11px;
+  }
+}
+
+#maxMap text { pointer-events: none; text-anchor: middle; font: 600 2.3px system-ui, sans-serif; fill: #202b27; }
+#maxMap [role="button"] { cursor: pointer; }
+#maxMap [role="button"]:focus-visible polygon { stroke: white; stroke-width: 1.3; }
+#maxMap .maxRoad { stroke: #fff0ae; stroke-width: 1.1; stroke-dasharray: 2 1; fill: none; pointer-events: none; }
+#maxMap { touch-action: manipulation; }
+  </style>
+  <script>
+const RoadsToRule = (() => {
+  const RADIUS = 3;
+  const RUIN = 3;
+  const EMPTY = 0;
+  const EXTENT = 100;
+  const DIRECTIONS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+  const SCALE = EXTENT / (Math.sqrt(3) * (2 * RADIUS + 1));
+  const HARD_MARGIN = 1;
+  const RUIN_PAIRS = 2;
+  const HOME_DISTANCE = 2;
+  const OPENING_ROAD_LENGTH = 3;
+  const HARD_REPLIES = 4;
+  const NEXT_FAIR_WEIGHT = 0.7;
+  const SIDE_COLORS = [1, 2];
+
+  /** @typedef {{q:number,r:number,x:number,y:number,poly:number[][],neighbors:number[]}} Region */
+  /** @typedef {{regions:Region[],owners:number[],wagons:number[],round:number}} State */
+  /** @type {Region[]} */
+  const regions = [];
+  for (let r = -RADIUS; r <= RADIUS; r++) {
+    for (let q = -RADIUS; q <= RADIUS; q++) {
+      if (Math.abs(q + r) > RADIUS) continue;
+      const x = EXTENT / 2 + SCALE * Math.sqrt(3) * (q + r / 2);
+      const y = EXTENT / 2 + SCALE * 1.5 * r;
+      const poly = DIRECTIONS.map((_, i) => {
+        const angle = (i + 0.5) * Math.PI / 3;
+        return [x + SCALE * Math.cos(angle), y + SCALE * Math.sin(angle)];
+      });
+      regions.push({ q, r, x, y, poly, neighbors: [] });
+    }
+  }
+  const indexAt = (q, r) => regions.findIndex(cell => cell.q === q && cell.r === r);
+  const rotate = i => regions.length - 1 - i;
+  const roads = regions.map(() => Array(regions.length).fill(null));
+  for (const [i, region] of regions.entries()) {
+    region.neighbors = DIRECTIONS.map(([dq, dr]) => indexAt(region.q + dq, region.r + dr)).filter(j => j >= 0);
+    for (const [dq, dr] of DIRECTIONS) {
+      const line = [i];
+      for (let step = 1; ; step++) {
+        const j = indexAt(region.q + step * dq, region.r + step * dr);
+        if (j < 0) break;
+        line.push(j);
+        if (line.length >= 3) roads[i][j] = { line: line.slice(), middle: line.slice(1, -1) };
+      }
+    }
+  }
+  for (const row of roads) for (const road of row) {
+    if (road) road.sides = [...new Set(road.middle.flatMap(i => regions[i].neighbors))].filter(i => !road.line.includes(i));
+  }
+
+  /** @param {number} seed @returns {State} */
+  function initial(seed = Date.now()) {
+    let sequence = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b) >>> 0;
+    function pick(items) {
+      sequence = (Math.imul(sequence, 1664525) + 1013904223) >>> 0;
+      return items[Math.floor(sequence / 0x100000000 * items.length)];
+    }
+
+    const homes = regions.map((_, i) => i).filter(i => {
+      const { q, r } = regions[i];
+      return Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === HOME_DISTANCE;
+    });
+    const home = pick(homes);
+    const lanes = roads[home].filter(road => road?.line.length === OPENING_ROAD_LENGTH);
+    const openings = [];
+    for (const [i, first] of lanes.entries()) {
+      for (const second of lanes.slice(i + 1)) {
+        const supports = [first.middle[0], second.middle[0]];
+        const towns = [home, ...supports];
+        const occupied = new Set([...towns, ...towns.map(rotate)]);
+        const ends = [first.line.at(-1), second.line.at(-1)];
+        if (occupied.size !== towns.length * 2 || ends.some(j => occupied.has(j) || occupied.has(rotate(j)))) continue;
+        const reserved = new Set([...occupied, ...ends, ...ends.map(rotate)]);
+        const outposts = regions[rotate(home)].neighbors.filter(j => j !== rotate(j) && !reserved.has(j));
+        if (outposts.length) openings.push({ towns, reserved, outposts });
+      }
+    }
+    const { towns, reserved, outposts } = pick(openings);
+    const outpost = pick(outposts);
+    towns.push(outpost);
+    reserved.add(outpost);
+    reserved.add(rotate(outpost));
+    const owners = regions.map(() => EMPTY);
+    for (const town of towns) {
+      owners[town] = 1;
+      owners[rotate(town)] = 2;
+    }
+    const ruinSites = regions.map((_, i) => i).filter(i => i < rotate(i) && !reserved.has(i));
+    for (let n = 0; n < RUIN_PAIRS; n++) {
+      const ruin = pick(ruinSites);
+      ruinSites.splice(ruinSites.indexOf(ruin), 1);
+      owners[ruin] = owners[rotate(ruin)] = RUIN;
+    }
+    return { regions, owners, wagons: [home, rotate(home)], round: 1 };
+  }
+
+  /** @param {State} state @param {number} side @returns {number[]} */
+  function legal(state, side) {
+    const moves = [];
+    for (let i = 0; i < regions.length; i++) {
+      if (state.owners[i] === EMPTY && regions[i].neighbors.some(j => state.owners[j] === side)) moves.push(i);
+    }
+    return side === 1 ? moves : moves.reverse();
+  }
+
+  function plan(state, side, to) {
+    if (to === null) return { to, road: [], claims: [] };
+    const road = roads[state.wagons[side - 1]][to];
+    if (!road || !road.middle.every(i => state.owners[i] === side)) return { to, road: [], claims: [to] };
+    return { to, road: road.line, claims: [to, ...road.sides.filter(i => state.owners[i] !== RUIN)] };
+  }
+
+  /** @param {State} state @param {number} side @param {number|null} to @returns {{road:number[],claims:number[],departingWagon:number|null}} */
+  function preview(state, side, to) {
+    const order = plan(state, side, to);
+    const rivalWagon = state.wagons[2 - side];
+    const canCaptureWagonTown = order.claims.includes(rivalWagon)
+      && legal(state, 3 - side).some(target => target !== to);
+    return {
+      road: order.road.slice(),
+      claims: order.claims.filter(i => i !== rivalWagon),
+      departingWagon: canCaptureWagonTown ? rivalWagon : null
+    };
+  }
+
+  function settle(state, first, second) {
+    const owners = state.owners.slice();
+    const wagons = state.wagons.slice();
+    const round = state.round + 1;
+    if (first.to !== null && first.to === second.to) {
+      owners[first.to] = RUIN;
+      return { regions, owners, wagons, round };
+    }
+    const plans = [first, second];
+    for (const [seat, order] of plans.entries()) {
+      if (order.to !== null) wagons[seat] = order.to;
+      for (const i of order.claims) {
+        if (!plans[1 - seat].claims.includes(i)) owners[i] = seat + 1;
+      }
+    }
+    for (const side of SIDE_COLORS) owners[wagons[side - 1]] = side;
+    return { regions, owners, wagons, round };
+  }
+
+  /** @param {State} state @param {number|null} p1 @param {number|null} p2 @returns {State} */
+  function resolve(state, p1, p2) {
+    const plans = [p1, p2].map((to, seat) => {
+      const options = legal(state, seat + 1);
+      if (options.length ? !options.includes(to) : to !== null) throw new RangeError('Found a town on a vacant site bordering your land.');
+      return plan(state, seat + 1, to);
+    });
+    if (p1 === null && p2 === null) return state;
+    return settle(state, ...plans);
+  }
+
+  function gain(state, side, order) {
+    let score = 0;
+    for (const i of order.claims) {
+      if (state.owners[i] === EMPTY) score++;
+      else if (state.owners[i] === 3 - side && i !== state.wagons[2 - side]) score += 2;
+    }
+    return score;
+  }
+
+  function bestNextFair(state, side) {
+    let best = 0;
+    for (const to of legal(state, side)) best = Math.max(best, gain(state, side, plan(state, side, to)));
+    return best;
+  }
+
+  function positionValue(state, side) {
+    const lead = state.owners.reduce((sum, owner) => sum + (owner === side) - (owner === 3 - side), 0);
+    return lead + NEXT_FAIR_WEIGHT * (bestNextFair(state, side) - bestNextFair(state, 3 - side));
+  }
+
+  /** @param {State} state @param {number} side @param {string} level @param {() => number} rng @returns {number|null} */
+  function choose(state, side, level, rng = Math.random) {
+    const moves = legal(state, side);
+    if (!moves.length) return null;
+    if (level === 'easy') return moves[Math.floor(rng() * moves.length)];
+    const plans = moves.map(to => plan(state, side, to));
+    let scores = plans.map(order => gain(state, side, order));
+    if (level === 'hard') {
+      const opponent = 3 - side;
+      const opposingMoves = legal(state, opponent);
+      if (!opposingMoves.length) opposingMoves.push(null);
+      const opposingPlans = opposingMoves.map(to => plan(state, opponent, to));
+      const gains = opposingPlans.map(order => gain(state, opponent, order));
+      const cutoff = gains.slice().sort((a, b) => b - a)[Math.min(gains.length, HARD_REPLIES) - 1];
+      const replies = opposingPlans.filter((_, i) => gains[i] >= cutoff);
+      scores = plans.map(order => {
+        const outcomes = replies.map(reply => positionValue(side === 1 ? settle(state, order, reply) : settle(state, reply, order), side));
+        const mean = outcomes.reduce((sum, value) => sum + value, 0) / outcomes.length;
+        return (Math.min(...outcomes) + mean) / 2;
+      });
+    }
+    const floor = Math.max(...scores) - (level === 'hard' ? HARD_MARGIN : 0);
+    const candidates = moves.filter((_, i) => scores[i] >= floor);
+    return candidates[Math.floor(rng() * candidates.length)];
+  }
+
+  return { regions, cells: regions, RUIN, initial, legal, preview, resolve, choose };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = RoadsToRule;
+
+</script>
+</head>
+<body>
+<a class="homeLink" href="index.html">All games</a>
+<main id="setupScreen">
+  <header><h1>Roads to Rule</h1><button type="button" onclick="showRules()">Rules</button></header>
+  <p>Build towns along your frontier. A straight road from your wagon can bring neighboring towns to your side.</p>
+  <fieldset><legend>Players</legend><div id="players">
+    <button type="button" value="cpu" aria-pressed="false" onclick="setPlayers(this.value)">Single player</button>
+    <button type="button" value="local" aria-pressed="true" onclick="setPlayers(this.value)">Two on one device</button>
+  </div></fieldset>
+  <label id="difficulty" hidden>CPU level <select onchange="cpuDifficulty=this.value"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+  <button type="button" class="primary" onclick="startRoads()">Start game</button>
+</main>
+  <main id="maxScreen" class="hidden">
+    <header class="proHeader"><h1>Roads to Rule</h1><button type="button" onclick="showRules()">Rules</button></header>
+    <div class="proLayout">
+      <figure class="proMapCard">
+        <div class="proScores"><span class="proAmber">Amber <b id="maxScore1"></b></span><span id="maxRound"></span><span class="proTeal">Teal <b id="maxScore2"></b></span></div>
+        <svg id="maxMap" viewBox="0 0 100 100" role="group" aria-label="Town sites and trade roads"></svg>
+        <figcaption id="maxLast" aria-live="polite"></figcaption>
+      </figure>
+      <section class="proControls">
+        <h2 id="maxHeading"></h2><p id="maxPrompt" aria-live="polite"></p>
+        <button id="maxAction" type="button" onclick="advanceRoads()"></button>
+        <button id="maxDemo" type="button" class="proSecondary" onclick="demoRoads()">Show one move</button>
+        <button type="button" class="proBack" onclick="backToSetup()">Back to setup</button>
+      </section>
+    </div>
+  </main>
+<dialog id="rules" aria-labelledby="rulesTitle">
+  <h2 id="rulesTitle">How to play</h2>
+  <p>Each player secretly picks an empty hex that shares an edge with their land. Both towns appear together and each wagon moves to its new town. If both players pick the same site, it becomes a permanent ruin and both wagons stay put.</p>
+  <p>If your wagon reaches the new town in a straight line through one or more of your towns, a fair takes place. Each hex beside a middle town on that road joins you, including rival towns. Ruins stay neutral.</p>
+  <p>If both fairs reach a hex, it keeps its owner. A wagon protects the town where it finishes the round. Its old town can join a rival fair if the wagon leaves.</p>
+  <p>If you have no site to build on, pass. When neither player can build, the larger empire wins. Equal town counts draw.</p>
+  <button type="button" onclick="document.getElementById('rules').close()">Got it</button>
+</dialog>
+<script>
+'use strict';
+
+let mode = 'local';
+let cpuDifficulty = 'medium';
+let phase = 'setup';
+
+function showRules() {
+  document.getElementById('rules').showModal();
+}
+
+function setPlayers(next) {
+  mode = next;
+  for (const button of document.querySelectorAll('#players button')) button.setAttribute('aria-pressed', String(button.value === mode));
+  document.getElementById('difficulty').hidden = mode !== 'cpu';
+}
+
+function backToSetup() {
+  phase = 'setup';
+  maxGame = null;
+  document.getElementById('maxScreen').classList.add('hidden');
+  document.getElementById('setupScreen').classList.remove('hidden');
+}
+
+const maxPlayerNames = ['Open land', 'Amber', 'Teal', 'Ruin'];
+const maxLandColors = ['#c5c5a2', '#f2b86f', '#7bc8bb', '#787875'];
+const maxSVG = 'http://www.w3.org/2000/svg';
+let maxGame;
+
+function maxNode(tag, attributes) {
+  const node = document.createElementNS(maxSVG, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+
+function startRoads() {
+  maxGame = {
+    state: RoadsToRule.initial(crypto.getRandomValues(new Uint32Array(1))[0]),
+    player: 1, selected: null, orders: [], handoff: false, demo: null,
+    last: 'The wagons mark your markets. Dots mark open sites where you can build.',
+    changed: []
+  };
+  phase = 'playing';
+  document.getElementById('setupScreen').classList.add('hidden');
+  document.getElementById('maxScreen').classList.remove('hidden');
+  renderRoads();
+}
+
+function maxTurnResult(before, after, orders) {
+  if (orders[0] !== null && orders[0] === orders[1]) return 'Both chose site ' + (orders[0] + 1) + '. It became a ruin. Both wagons stayed home.';
+  return orders.map((site, seat) => {
+    const player = maxPlayerNames[seat + 1];
+    if (site === null) return player + ' passed.';
+    const gained = after.owners.filter((owner, i) => owner === seat + 1 && before.owners[i] !== owner).length;
+    return player + ' built at ' + (site + 1) + ' and gained ' + gained + (gained === 1 ? ' hex.' : ' hexes.');
+  }).join(' ');
+}
+
+function maxPlanText(state, player, site) {
+  const plan = RoadsToRule.preview(state, player, site);
+  const road = plan.road.filter(i => i !== site && i !== state.wagons[player - 1]);
+  if (!road.length) return 'Build at ' + (site + 1) + '. Your wagon moves there. No fair this round.';
+  const gains = plan.claims.filter(i => i !== site && state.owners[i] !== player);
+  const wagonNotice = plan.departingWagon == null ? '' : ' Site ' + (plan.departingWagon + 1) + ' can also join if the rival wagon leaves it.';
+  return 'Build at ' + (site + 1) + '. ' + (road.length === 1 ? 'Town ' : 'Towns ') +
+    road.map(i => i + 1).join(', ') + (road.length === 1 ? ' holds' : ' hold') +
+    ' a fair. ' + (gains.length ? 'If unopposed, gain ' + gains.map(i => i + 1).join(', ') + ' too.' : 'No other open site is in reach.') + wagonNotice;
+}
+
+function demoRoads() {
+  const game = maxGame;
+  if (game.demo) {
+    if (game.demo.revealed) game.demo = null;
+    else game.demo.revealed = true;
+    return renderRoads();
+  }
+  const state = game.state;
+  const sites = RoadsToRule.legal(state, 1);
+  const rivals = RoadsToRule.legal(state, 2);
+  const site = sites.find(i => RoadsToRule.preview(state, 1, i).road.some(town => town !== i && town !== state.wagons[0])) ?? sites[0];
+  if (site === undefined) return;
+  const reply = rivals.find(i => i !== site) ?? rivals[0] ?? null;
+  const orders = [site, reply];
+  game.demo = { orders, result: RoadsToRule.resolve(state, ...orders), revealed: false };
+  renderRoads();
+}
+
+function maxSelect(site) {
+  maxGame.selected = site;
+  renderRoads();
+  document.querySelector('#maxMap [data-site="' + site + '"]')?.focus();
+}
+
+function drawMaxMap(state, options, player, selected, changed) {
+  const map = document.getElementById('maxMap');
+  map.replaceChildren();
+  const plan = selected === null ? null : RoadsToRule.preview(state, player, selected);
+  const marks = [];
+  for (const [i, region] of state.regions.entries()) {
+    const owner = state.owners[i];
+    const wagon = state.wagons.includes(i);
+    const available = options.includes(i);
+    const outlined = selected === i || plan?.claims.includes(i) || plan?.departingWagon === i;
+    const label = 'Site ' + (i + 1) + ', ' + maxPlayerNames[owner] + (wagon ? ' wagon' : '');
+    const cell = maxNode('g', { 'aria-label': label, 'data-site': i });
+    cell.append(maxNode('polygon', {
+      points: region.poly.map(point => point.join(',')).join(' '),
+      fill: maxLandColors[owner], stroke: outlined ? '#fff5a6' : changed.includes(i) ? '#e4f4db' : '#35463e',
+      'stroke-width': outlined ? 1 : changed.includes(i) ? .75 : .4
+    }));
+    if (available) {
+      cell.setAttribute('role', 'button');
+      cell.setAttribute('tabindex', '0');
+      cell.setAttribute('aria-pressed', String(selected === i));
+      cell.onclick = () => maxSelect(i);
+      cell.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); maxSelect(i); }
+      };
+    } else cell.setAttribute('role', 'img');
+    map.append(cell);
+    const mark = maxNode('g', { transform: 'translate(' + region.x + ' ' + region.y + ')', 'pointer-events': 'none', 'aria-hidden': true });
+    if (wagon) {
+      mark.append(maxNode('path', { d: 'M-2.8 -.2v-2.7q2.3-2.1 4.6 0v2.7z M1.8-.6l1.9-1', fill: '#fbebc6', stroke: '#293b30', 'stroke-width': .55 }));
+      for (const x of [-1.9, 1]) mark.append(maxNode('circle', { cx:x, cy:0, r:.67, fill:'#293b30' }));
+    } else if (owner === 1 || owner === 2) {
+      mark.append(maxNode('path', { d:'M-2 -.3v-1.9l2-1.5 2 1.5v1.9z', fill:owner === 1 ? '#784717' : '#245955' }));
+    } else if (available) {
+      mark.append(maxNode('circle', { cx:0, cy:-1.8, r:.8, fill:'#4c5943' }));
+    } else if (owner === 3) {
+      mark.append(maxNode('path', { d:'M-1.6 -3.2l3.2 3.2m0-3.2L-1.6 0', stroke:'#383b38', 'stroke-width':.65 }));
+    }
+    const number = maxNode('text', {y:2.8});
+    number.textContent = String(i + 1);
+    mark.append(number);
+    marks.push(mark);
+  }
+  if (plan && plan.road.length) {
+    const path = [state.wagons[player - 1], selected].map(i => [state.regions[i].x, state.regions[i].y].join(',')).join(' ');
+    map.append(maxNode('polyline', {points:path, class:'maxRoad'}));
+  }
+  map.append(...marks);
+}
+
+function renderRoads() {
+  const game = maxGame;
+  const {state, demo, player} = game;
+  const finished = !RoadsToRule.legal(state, 1).length && !RoadsToRule.legal(state, 2).length;
+  const board = demo?.revealed ? demo.result : state;
+  const selected = demo ? (demo.revealed ? null : demo.orders[0]) : game.selected;
+  const legal = RoadsToRule.legal(state, player);
+  drawMaxMap(board, game.handoff || demo || finished ? [] : legal, demo ? 1 : player, selected, demo ? [] : game.changed);
+  const scores = [1,2].map(side => board.owners.filter(owner => owner === side).length);
+  scores.forEach((score, seat) => document.getElementById('maxScore' + (seat + 1)).textContent = score);
+  document.getElementById('maxRound').textContent = demo ? 'Example' : finished ? 'Final score' : 'Round ' + state.round;
+  const heading = document.getElementById('maxHeading');
+  const prompt = document.getElementById('maxPrompt');
+  const action = document.getElementById('maxAction');
+  const lesson = document.getElementById('maxDemo');
+  lesson.hidden = finished || game.handoff || game.orders.length > 0 || (!demo && (state.round !== 1 || player !== 1));
+  lesson.textContent = demo ? demo.revealed ? 'Back to game' : 'Reveal example' : 'Show one move';
+  action.hidden = !!demo;
+  action.disabled = !finished && !game.handoff && legal.length > 0 && selected === null;
+  document.getElementById('maxLast').textContent = demo ? demo.revealed ? maxTurnResult(state, board, demo.orders) : 'The dotted line shows the wagon road. The pale borders show the fair.' : game.last;
+  if (demo) {
+    heading.textContent = demo.revealed ? 'The fair is over' : 'Watch the wagon';
+    prompt.textContent = demo.revealed ? 'Compare the towns beside the road. Return to try a move on the same opening map.' : maxPlanText(state, 1, selected) + (demo.orders[1] === null ? ' Teal passes.' : ' Teal builds at ' + (demo.orders[1] + 1) + '.');
+  } else if (finished) {
+    heading.textContent = scores[0] === scores[1] ? 'A draw' : maxPlayerNames[scores[0] > scores[1] ? 1 : 2] + ' wins';
+    prompt.textContent = 'Neither side has room to build. Amber holds ' + scores[0] + ' towns and Teal holds ' + scores[1] + '.';
+    action.textContent = 'Play again';
+    phase = 'over';
+  } else if (game.handoff) {
+    heading.textContent = 'Pass to ' + maxPlayerNames[player];
+    prompt.textContent = 'The first choice is hidden.';
+    action.textContent = 'Ready to plan';
+  } else {
+    heading.textContent = maxPlayerNames[player] + ', choose a town site';
+    prompt.textContent = selected !== null ? maxPlanText(state, player, selected) : legal.length ? 'Tap a dotted site beside your land. A straight road from your wagon through your towns can start a fair.' : 'Your frontier has no open site this round.';
+    action.textContent = selected !== null ? 'Build at ' + (selected + 1) : legal.length ? 'Choose a site' : 'Pass';
+  }
+}
+
+function advanceRoads() {
+  const game = maxGame;
+  if (phase === 'over') return startRoads();
+  if (game.handoff) { game.handoff = false; return renderRoads(); }
+  if (game.demo) return;
+  const side = game.player;
+  if (game.selected === null && RoadsToRule.legal(game.state, side).length) return;
+  game.orders[side - 1] = game.selected;
+  game.selected = null;
+  if (mode === 'cpu') game.orders[1] = RoadsToRule.choose(game.state, 2, cpuDifficulty);
+  if (!(0 in game.orders && 1 in game.orders)) {
+    game.player = 3 - side;
+    game.handoff = true;
+    return renderRoads();
+  }
+  const before = game.state;
+  game.state = RoadsToRule.resolve(before, ...game.orders);
+  game.last = maxTurnResult(before, game.state, game.orders);
+  game.changed = game.state.owners.flatMap((owner, i) => owner !== before.owners[i] ? [i] : []);
+  game.orders = [];
+  renderRoads();
+}
+
+</script>
+</body>
+</html>
