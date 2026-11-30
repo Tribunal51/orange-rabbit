@@ -532,6 +532,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
           gap: 4px 10px;
         }
       }
+      #moveHistory { margin: 16px 0; border-top: 1px solid #697567; padding-top: 12px; }
+      #moveLog { max-height: 220px; overflow-y: auto; padding-left: 24px; }
+      #moveLog button { text-align: left; width: 100%; margin-block: 3px; font: inherit; }
+      #moveLog [aria-current="step"] { outline: 2px solid #ffc476; }
     </style>
   </head>
   <body>
@@ -648,6 +652,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
               ><button id="newGame" hidden>New map</button>
             </div>
           </section>
+          <section id="moveHistory" hidden aria-label="Move history">
+            <nav class="actions" aria-label="History navigation">
+              <button id="historyFirst">First</button><button id="historyBack">Back</button>
+              <span id="historyPosition" aria-live="polite"></span>
+              <button id="historyForward">Forward</button><button id="historyLive">Live</button>
+            </nav>
+            <details><summary>Move log</summary><ol id="moveLog"></ol></details>
+          </section>
           <details>
             <summary>How to play</summary>
             <ol>
@@ -692,6 +704,50 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
         summary = '',
         demo = false,
         firstLeg = null;
+      let moveHistory = [], historyIndex = -1;
+
+      function recordHistory(label, before = null, orders = null) {
+        let text = label;
+        const gained = state.owners.flatMap((owner, i) => before && before.owners[i] !== owner ? [i] : []);
+        if (orders) {
+          text += ' · ' + [1, 2].map(side => sideNames[side] + ' ' +
+            (orders[side] == null ? 'passed' : terrainNames[orders[side]]) + ' +' +
+            gained.filter(i => state.owners[i] === side).length).join(' · ');
+          const ridges = gained.filter(i => state.owners[i] === 3).length;
+          if (ridges) text += ' · ridges +' + ridges;
+        }
+        moveHistory.push({
+          state: { terrain: state.terrain.slice(), owners: state.owners.slice(), round: state.round },
+          firstLeg: firstLeg && { ...firstLeg }, changed: gained, summary: text,
+          label, leg: firstLeg ? 2 : 1
+        });
+      }
+
+      function reviewHistory(index) {
+        if (!moveHistory.length || stage === 'setup') return;
+        historyIndex = index < 0 ? -1 : Math.min(index, moveHistory.length - 1);
+        paint();
+      }
+
+      function paintHistory() {
+        ui('moveHistory').hidden = stage === 'setup';
+        const reviewing = historyIndex >= 0;
+        ui('historyPosition').textContent = reviewing ? moveHistory[historyIndex].label : 'Live';
+        ui('historyFirst').disabled = !moveHistory.length || historyIndex === 0;
+        ui('historyBack').disabled = !moveHistory.length || historyIndex === 0;
+        ui('historyForward').disabled = !reviewing;
+        ui('historyLive').disabled = !reviewing;
+        ui('moveLog').replaceChildren(...moveHistory.map((entry, i) => {
+          const row = document.createElement('li');
+          const button = document.createElement('button');
+          button.textContent = entry.summary;
+          if (historyIndex === i) button.setAttribute('aria-current', 'step');
+          button.onclick = () => reviewHistory(i);
+          row.append(button);
+          return row;
+        }));
+      }
+
       function svg(tag, attrs) {
         const el = document.createElementNS(NS, tag);
         for (const [key, value] of Object.entries(attrs))
@@ -798,13 +854,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
         );
       }
       function paintBoard() {
-        const example = stage === 'setup' && demo ? openingExample() : null;
-        const board = example ? example.board : state;
+        const entry = historyIndex >= 0 ? moveHistory[historyIndex] : null;
+        const example = !entry && stage === 'setup' && demo ? openingExample() : null;
+        const board = entry ? entry.state : example ? example.board : state;
+        const boardChanges = entry ? entry.changed : changed;
+        const boardFirstLeg = entry ? entry.firstLeg : firstLeg;
         const highlight = new Set(
-          selected == null ? [] : Confluence.reach(state, active, selected),
+          entry || selected == null ? [] : Confluence.reach(state, active, selected),
         );
         const borderTiles = new Set(
-          stage === 'choose'
+          !entry && stage === 'choose'
             ? Confluence.legal(state, active).flatMap((terrain) =>
                 Confluence.reach(state, active, terrain),
               )
@@ -835,7 +894,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
           tile.dataset.pickable = pickable;
           if (pickable)
             tile.addEventListener('click', () => selectTerrain(terrain));
-          if (changed.includes(i)) tile.classList.add('gained');
+          if (boardChanges.includes(i)) tile.classList.add('gained');
           if (highlight.has(i)) tile.classList.add('preview');
           if (example && owner !== state.owners[i])
             tile.classList.add('example');
@@ -925,10 +984,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
         ui('sunScore').textContent = score(1, board);
         ui('moonScore').textContent = score(2, board);
         const matchScore = ui('matchScore');
-        matchScore.hidden = !firstLeg;
-        if (firstLeg) {
-          matchScore.textContent = 'Match total · Sun ' + (firstLeg.sun + score(1, board))
-            + ' · Moon ' + (firstLeg.moon + score(2, board));
+        matchScore.hidden = !boardFirstLeg;
+        if (boardFirstLeg) {
+          matchScore.textContent = 'Match total · Sun ' + (boardFirstLeg.sun + score(1, board))
+            + ' · Moon ' + (boardFirstLeg.moon + score(2, board));
         }
         ui('mapDescription').textContent =
           'Sun owns ' +
@@ -937,7 +996,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
           score(2, board) +
           ' tiles, marked with diamonds. ' +
           tiles.map((tile) => tile.firstChild.textContent).join('. ');
-        ui('round').textContent = example
+        ui('round').textContent = entry ? entry.label : example
           ? 'Example move'
           : stage === 'setup'
             ? 'Starting map'
@@ -946,7 +1005,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
                 ? 'Leg 2 score'
                 : 'Leg 1 score'
               : 'Leg ' + (firstLeg ? 2 : 1) + ' · Round ' + state.round;
-        ui('caption').textContent = example
+        ui('caption').textContent = entry ? entry.summary : example
           ? exampleCaption(example)
           : stage === 'setup'
             ? '● Sun starts here. ◆ Moon starts opposite.'
@@ -958,6 +1017,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
         ui('setup').hidden = stage !== 'setup';
         ui('play').hidden = stage === 'setup';
         paintBoard();
+        paintHistory();
+        if (historyIndex >= 0) {
+          ui('heading').textContent = 'Viewing history';
+          ui('status').textContent = 'Use Live to return to the current turn.';
+          ui('terrainChoices').replaceChildren();
+          ui('action').hidden = true;
+          ui('newGame').hidden = true;
+          return;
+        }
+        ui('action').hidden = false;
         if (stage === 'setup') {
           ui('example').textContent = demo
             ? 'Back to starting map'
@@ -1043,10 +1112,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
         }
       }
       function selectTerrain(type) {
+        if (historyIndex >= 0 || stage !== 'choose') return;
         selected = type;
         paint();
       }
       function preview(nextSeed) {
+        moveHistory = [];
+        historyIndex = -1;
         seed = nextSeed;
         firstLeg = null;
         ui('seed').value = seed;
@@ -1073,7 +1145,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
             moonMoves.length > 1
               ? Confluence.choose(state, 2, ui('level').value)
               : (moonMoves[0] ?? null);
-          state = Confluence.resolve(state, sunMoves[0] ?? null, moon);
+          const before = state;
+          const orders = { 1: sunMoves[0] ?? null, 2: moon };
+          state = Confluence.resolve(state, orders[1], orders[2]);
+          recordHistory('Leg ' + (firstLeg ? 2 : 1) + ' · Round ' + before.round + ' (automatic)', before, orders);
           sunMoves = Confluence.legal(state, 1);
           moonMoves = Confluence.legal(state, 2);
         }
@@ -1137,10 +1212,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
             ? ' · ' + ridges + ' ridge' + (ridges === 1 ? '' : 's')
             : '') +
           '.';
+        recordHistory('Leg ' + (firstLeg ? 2 : 1) + ' · Round ' + before.round, before, picks);
         beginRound(active);
       }
       function act() {
+        if (historyIndex >= 0) return;
         if (stage === 'end' || stage === 'interval') {
+          if (stage === 'end') moveHistory = [];
+          historyIndex = -1;
           firstLeg =
             stage === 'interval' ? { sun: score(1), moon: score(2) } : null;
           state = Confluence.initial(seed);
@@ -1152,6 +1231,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
           summary = firstLeg
             ? 'Return leg. Sun and Moon switched homes.'
             : 'New match on the same map.';
+          recordHistory(firstLeg ? 'Leg 2 start' : 'Leg 1 start');
           beginRound(null);
           return;
         }
@@ -1199,8 +1279,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Confluence
           if (!ui('seed').reportValidity() || ui('seed').value === '') return;
           demo = false;
           summary = '';
+          moveHistory = [];
+          historyIndex = -1;
+          recordHistory('Leg 1 start');
           beginRound(null);
         };
+        ui('historyFirst').onclick = () => reviewHistory(0);
+        ui('historyBack').onclick = () => reviewHistory(historyIndex < 0 ? moveHistory.length - 1 : Math.max(0, historyIndex - 1));
+        ui('historyForward').onclick = () => reviewHistory(historyIndex >= moveHistory.length - 1 ? -1 : historyIndex + 1);
+        ui('historyLive').onclick = () => reviewHistory(-1);
         ui('action').onclick = act;
         preview(freshSeed());
       });

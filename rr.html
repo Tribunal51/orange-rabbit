@@ -180,7 +180,14 @@ body:has(#maxScreen:not(.hidden)) {
 #maxMap [role="button"]:focus-visible polygon { stroke: white; stroke-width: 1.3; }
 #maxMap .maxRoad { stroke: #fff0ae; stroke-width: 1.1; stroke-dasharray: 2 1; fill: none; pointer-events: none; }
 #maxMap { touch-action: manipulation; }
-  </style>
+  .boardHistory { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+.historyNav { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.boardHistory button { background: #233128; color: var(--ink); }
+.boardHistory summary { cursor: pointer; }
+#turnLog { display: grid; gap: 4px; max-height: 13rem; overflow: auto; padding: 4px; }
+#turnLog button { text-align: left; font-size: 13px; }
+#turnLog [aria-current="true"] { border-color: var(--amber); }
+</style>
   <script>
 const RoadsToRule = (() => {
   const RADIUS = 3;
@@ -415,6 +422,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = RoadsToRul
         <button id="maxAction" type="button" onclick="advanceRoads()"></button>
         <button id="maxDemo" type="button" class="proSecondary" onclick="demoRoads()">Show one move</button>
         <button type="button" class="proBack" onclick="backToSetup()">Back to setup</button>
+        <section class="boardHistory" aria-label="Board history">
+          <nav class="historyNav" aria-label="Board history controls">
+            <button id="historyBack" type="button" onclick="browseHistory(this.value)">Back</button>
+            <button id="historyForward" type="button" onclick="browseHistory(this.value)">Forward</button>
+            <button id="historyLive" type="button" onclick="browseHistory('live')">Live</button>
+          </nav>
+          <details open><summary>Move log</summary><div id="turnLog"></div></details>
+        </section>
       </section>
     </div>
   </main>
@@ -468,6 +483,9 @@ function startRoads() {
     last: 'The wagons mark your markets. Dots mark open sites where you can build.',
     changed: []
   };
+  maxGame.history = [{state: maxGame.state, last: 'Opening position.'}];
+  maxGame.historyIndex = null;
+  document.getElementById('turnLog').replaceChildren();
   phase = 'playing';
   document.getElementById('setupScreen').classList.add('hidden');
   document.getElementById('maxScreen').classList.remove('hidden');
@@ -496,6 +514,7 @@ function maxPlanText(state, player, site) {
 }
 
 function demoRoads() {
+  if (maxGame.historyIndex !== null || maxGame.handoff || maxGame.orders.length) return;
   const game = maxGame;
   if (game.demo) {
     if (game.demo.revealed) game.demo = null;
@@ -514,6 +533,7 @@ function demoRoads() {
 }
 
 function maxSelect(site) {
+  if (maxGame.historyIndex !== null) return;
   maxGame.selected = site;
   renderRoads();
   document.querySelector('#maxMap [data-site="' + site + '"]')?.focus();
@@ -522,6 +542,13 @@ function maxSelect(site) {
 function drawMaxMap(state, options, player, selected, changed) {
   const map = document.getElementById('maxMap');
   map.replaceChildren();
+  const defs = maxNode('defs', {});
+  ['#935410', '#175d55'].forEach((color, seat) => {
+    const marker = maxNode('marker', {id: 'march' + seat, viewBox: '0 0 6 6', refX: 6, refY: 3, markerWidth: 4, markerHeight: 4, orient: 'auto'});
+    marker.append(maxNode('path', {d: 'M0 0L6 3L0 6Z', fill: color}));
+    defs.append(marker);
+  });
+  map.append(defs);
   const plan = selected === null ? null : RoadsToRule.preview(state, player, selected);
   const marks = [];
   for (const [i, region] of state.regions.entries()) {
@@ -569,14 +596,60 @@ function drawMaxMap(state, options, player, selected, changed) {
   map.append(...marks);
 }
 
+function browseHistory(position) {
+  if (!maxGame || maxGame.demo) return;
+  maxGame.historyIndex = position === 'live' ? null : Number(position);
+  renderRoads();
+}
+
+function renderHistory(game) {
+  const entries = game.history;
+  const latest = entries.length - 1;
+  const index = game.historyIndex;
+  const current = index ?? latest;
+  const back = document.getElementById('historyBack');
+  const forward = document.getElementById('historyForward');
+  back.value = index === null ? latest : Math.max(0, index - 1);
+  back.disabled = !!game.demo || index === 0;
+  forward.value = current < latest ? current + 1 : 'live';
+  forward.disabled = index === null;
+  document.getElementById('historyLive').disabled = index === null;
+  const log = document.getElementById('turnLog');
+  while (log.children.length < entries.length) {
+    const i = log.children.length;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = i ? 'Round ' + i + ' · ' + entries[i].last : 'Opening';
+    button.onclick = () => browseHistory(i);
+    log.append(button);
+  }
+  Array.from(log.children).forEach((button, i) => {
+    button.disabled = !!game.demo;
+    button.setAttribute('aria-current', String(i === index));
+  });
+}
+
 function renderRoads() {
   const game = maxGame;
   const {state, demo, player} = game;
   const finished = !RoadsToRule.legal(state, 1).length && !RoadsToRule.legal(state, 2).length;
-  const board = demo?.revealed ? demo.result : state;
+  const entry = game.history[game.historyIndex];
+  renderHistory(game);
+  const board = entry ? entry.state : demo?.revealed ? demo.result : state;
   const selected = demo ? (demo.revealed ? null : demo.orders[0]) : game.selected;
   const legal = RoadsToRule.legal(state, player);
-  drawMaxMap(board, game.handoff || demo || finished ? [] : legal, demo ? 1 : player, selected, demo ? [] : game.changed);
+  drawMaxMap(board, entry || game.handoff || demo || finished ? [] : legal, demo ? 1 : player, entry ? null : selected, entry ? entry.changed || [] : demo ? [] : game.changed);
+  if (entry?.orders) {
+    const before = game.history[game.historyIndex - 1].state;
+    entry.orders.forEach((site, seat) => {
+      if (site === null) return;
+      const start = before.regions[before.wagons[seat]];
+      const end = before.regions[site];
+      const map = document.getElementById('maxMap');
+      const color = seat === 0 ? '#935410' : '#175d55';
+      map.append(maxNode('line', {x1: start.x, y1: start.y, x2: end.x, y2: end.y, stroke: color, 'stroke-width': 0.8, 'stroke-dasharray': '1.5 1', 'marker-end': 'url(#march' + seat + ')', 'pointer-events': 'none'}));
+    });
+  }
   const scores = [1,2].map(side => board.owners.filter(owner => owner === side).length);
   scores.forEach((score, seat) => document.getElementById('maxScore' + (seat + 1)).textContent = score);
   document.getElementById('maxRound').textContent = demo ? 'Example' : finished ? 'Final score' : 'Round ' + state.round;
@@ -584,6 +657,15 @@ function renderRoads() {
   const prompt = document.getElementById('maxPrompt');
   const action = document.getElementById('maxAction');
   const lesson = document.getElementById('maxDemo');
+  if (entry) {
+    document.getElementById('maxRound').textContent = game.historyIndex ? 'After round ' + game.historyIndex : 'Opening';
+    document.getElementById('maxLast').textContent = entry.last;
+    heading.textContent = 'Board history';
+    prompt.textContent = 'Return to Live for the current position.';
+    action.hidden = lesson.hidden = true;
+    action.disabled = true;
+    return;
+  }
   lesson.hidden = finished || game.handoff || game.orders.length > 0 || (!demo && (state.round !== 1 || player !== 1));
   lesson.textContent = demo ? demo.revealed ? 'Back to game' : 'Reveal example' : 'Show one move';
   action.hidden = !!demo;
@@ -609,6 +691,7 @@ function renderRoads() {
 }
 
 function advanceRoads() {
+  if (maxGame.historyIndex !== null) return;
   const game = maxGame;
   if (phase === 'over') return startRoads();
   if (game.handoff) { game.handoff = false; return renderRoads(); }
@@ -627,6 +710,7 @@ function advanceRoads() {
   game.state = RoadsToRule.resolve(before, ...game.orders);
   game.last = maxTurnResult(before, game.state, game.orders);
   game.changed = game.state.owners.flatMap((owner, i) => owner !== before.owners[i] ? [i] : []);
+  game.history.push({state: game.state, orders: game.orders, changed: game.changed, last: game.last});
   game.orders = [];
   renderRoads();
 }

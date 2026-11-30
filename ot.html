@@ -66,6 +66,17 @@ body:has(#rabbitScreen:not(.hidden)) { padding-block: 12px 20px; background: rad
 #rabbitAction { border: 0; background: #ffb574; border-radius: 8px; font-weight: 700; color: #24190e; padding: 12px 20px; }
 #rabbitAction:disabled { opacity: .5; cursor: default; }
 .rabbitBack { float: right; }
+.rabbitHistory { clear:both; padding-top:16px; }
+.rabbitHistory nav { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.rabbitHistory nav button, #rabbitMoveLog button { color:#e4ecdf; background:#293c34; border:1px solid #586e60; border-radius:6px; font:inherit; }
+.rabbitHistory nav button { padding:5px 8px; }
+.rabbitHistory nav button:disabled { opacity:.45; }
+#rabbitHistoryLabel { flex:1 1 100%; color:#c4d3c8; font-size:13px; }
+.rabbitHistory details { margin-top:9px; }
+.rabbitHistory summary { cursor:pointer; color:#d0ddcf; }
+#rabbitMoveLog { display:grid; gap:5px; max-height:200px; overflow:auto; margin:6px 0 0; padding:0; list-style:none; }
+#rabbitMoveLog button { width:100%; padding:6px 9px; text-align:left; font-size:13px; }
+#rabbitMoveLog button[aria-current="step"] { border-color:#f6b375; }
 
 </style>
   <script>
@@ -340,6 +351,16 @@ async function fetchIceServers() {
     <p id="rabbitPrompt" aria-live="polite"></p>
     <button id="rabbitAction" onclick="rabbitAction()"></button>
     <button class="rabbitBack" onclick="backToSetup()">Back to setup</button>
+    <section class="rabbitHistory" aria-label="Game history">
+      <nav aria-label="Board history">
+        <span id="rabbitHistoryLabel" aria-live="polite"></span>
+        <button id="rabbitFirst" onclick="viewRabbitPosition(0)">First</button>
+        <button id="rabbitPrev" onclick="stepRabbitHistory(-1)">Back</button>
+        <button id="rabbitNext" onclick="stepRabbitHistory(1)">Forward</button>
+        <button id="rabbitLive" onclick="viewRabbitPosition(null)">Live</button>
+      </nav>
+      <details id="rabbitLog"><summary>Move log</summary><ol id="rabbitMoveLog"></ol></details>
+    </section>
   </main>
 <dialog id="rabbitRules">
       <h2>Othello</h2>
@@ -482,10 +503,7 @@ async function openRabbitRoom(roomId) {
         if (peer !== session) return;
         conn = null;
         if (phase === 'lobby') { status.textContent = 'Opponent left the room.'; return; }
-        if (phase === 'over') {
-          const action = document.getElementById('rabbitAction');
-          action.disabled = true; action.textContent = 'Opponent left';
-        } else stopRabbitOnline('Opponent disconnected.');
+        stopRabbitOnline('Opponent disconnected.');
       });
     }
     session.on('connection', connect);
@@ -526,28 +544,85 @@ function startRabbit() {
   const turn = variant === 'turn';
   rabbit = {
     board: turn ? OthelloTurn.initial() : OrangeRabbit.initial(), round: 1, player: turn || mode === 'local' ? 1 : myPlayer, finished: false,
+    history: [], historyIndex: null, connectionIssue: '',
     selected: null, picks: {}, handoff: false, last: turn ? 'Amber goes first. Lit squares show legal moves.' : 'You each have two stones. Pick any empty spot, even if it catches nothing.', landed: [], flipped: [], wire: {}
   };
+  document.getElementById('rabbitMoveLog').replaceChildren();
+  document.getElementById('rabbitLog').open = false;
+  recordRabbitPosition('Opening');
   document.getElementById('setupScreen').classList.add('hidden');
   document.getElementById('lobbyScreen').classList.add('hidden');
   document.getElementById('rabbitScreen').classList.remove('hidden');
   renderRabbit();
 }
 
+function recordRabbitPosition(label) {
+  const index = rabbit.history.length;
+  const { board, landed, flipped } = rabbit;
+  let last = rabbit.last;
+  if (rabbit.finished) {
+    const amber = board.filter(owner => owner === 1).length;
+    const jade = board.filter(owner => owner === 2).length;
+    const result = amber === jade ? 'Draw.' : rabbitNames[amber > jade ? 1 : 2] + ' wins.';
+    last += ' Final score ' + amber + ' to ' + jade + '. ' + result;
+  }
+  rabbit.history.push({ label, board: board.slice(), last, landed: landed.slice(), flipped: flipped.slice() });
+  const row = document.createElement('li');
+  const button = document.createElement('button');
+  button.textContent = index ? label + ' · ' + last : label;
+  button.onclick = () => viewRabbitPosition(index);
+  row.append(button);
+  document.getElementById('rabbitMoveLog').prepend(row);
+}
+
+function viewRabbitPosition(index) {
+  if (!rabbit || (index !== null && (!Number.isInteger(index) || !rabbit.history[index]))) return;
+  rabbit.historyIndex = index;
+  renderRabbit();
+}
+
+function stepRabbitHistory(direction) {
+  if (!rabbit) return;
+  const index = rabbit.historyIndex ?? rabbit.history.length;
+  const target = index + direction;
+  if (target === rabbit.history.length) viewRabbitPosition(null);
+  else if (target >= 0 && target < rabbit.history.length) viewRabbitPosition(target);
+}
+
+function renderRabbitHistory() {
+  const { history, historyIndex } = rabbit;
+  const live = historyIndex === null;
+  document.getElementById('rabbitFirst').disabled = historyIndex === 0;
+  document.getElementById('rabbitPrev').disabled = historyIndex === 0;
+  document.getElementById('rabbitNext').disabled = live;
+  document.getElementById('rabbitLive').disabled = live;
+  document.getElementById('rabbitHistoryLabel').textContent = live ? 'Live board' :
+    history[historyIndex].label + ' · ' + (historyIndex + 1) + ' of ' + history.length;
+  const rows = document.getElementById('rabbitMoveLog').children;
+  for (let i = 0; i < rows.length; i++) {
+    rows[i].firstElementChild.setAttribute('aria-current', !live && historyIndex === history.length - 1 - i ? 'step' : 'false');
+  }
+}
+
 function rabbitCanPick() {
+  if (rabbit.historyIndex !== null || rabbit.connectionIssue) return false;
   if (variant === 'turn') return phase === 'rabbit' && (mode === 'local' || rabbit.player === myPlayer);
   return phase === 'rabbit' && !rabbit.handoff && rabbit.picks[rabbit.player] == null;
 }
 
 function renderRabbit() {
-  const { board, player, selected, handoff, round, last } = rabbit;
+  const { player, handoff, round } = rabbit;
+  const snapshot = rabbit.history[rabbit.historyIndex];
+  const { board, last, landed, flipped } = snapshot || rabbit;
+  const selected = snapshot ? null : rabbit.selected;
+  renderRabbitHistory();
   const scores = [1, 2].map(side => board.filter(owner => owner === side).length);
   const full = rabbit.finished;
   const turn = variant === 'turn';
-  const legalMoves = turn && !full ? OthelloTurn.legal(board, player) : [];
+  const legalMoves = turn && !full && !snapshot ? OthelloTurn.legal(board, player) : [];
   const preview = selected == null ? [] : (turn ? OthelloTurn : OrangeRabbit).captures(board, selected, player);
   const pickable = rabbitCanPick();
-  document.getElementById('rabbitRound').textContent = full ? 'Final score' : (turn ? 'Turn ' : 'Round ') + round;
+  document.getElementById('rabbitRound').textContent = snapshot ? snapshot.label : full ? 'Final score' : (turn ? 'Turn ' : 'Round ') + round;
   document.getElementById('rabbitAmber').textContent = scores[0];
   document.getElementById('rabbitJade').textContent = scores[1];
   document.getElementById('rabbitLast').textContent = last;
@@ -562,8 +637,8 @@ function renderRabbit() {
     tile.className = 'rabbitCell ' + color;
     tile.classList.toggle('selected', chosen);
     tile.classList.toggle('preview', preview.includes(cell));
-    tile.classList.toggle('landed', rabbit.landed.includes(cell));
-    tile.classList.toggle('flipped', rabbit.flipped.includes(cell));
+    tile.classList.toggle('landed', landed.includes(cell));
+    tile.classList.toggle('flipped', flipped.includes(cell));
     const legalSquare = !turn || legalMoves.includes(cell);
     tile.disabled = !!owner || !pickable || !legalSquare;
     tile.classList.toggle('legal', turn && legalSquare);
@@ -575,6 +650,7 @@ function renderRabbit() {
     if (!owner && !chosen) marker.textContent = label;
     tile.appendChild(marker);
     tile.onclick = () => {
+      if (!rabbitCanPick() || !legalSquare || rabbit.board[cell]) return;
       rabbit.selected = cell;
       renderRabbit();
     };
@@ -585,10 +661,21 @@ function renderRabbit() {
   const prompt = document.getElementById('rabbitPrompt');
   action.hidden = false;
   action.disabled = !full && !handoff && (selected == null || !pickable);
+  if (snapshot) {
+    action.hidden = true;
+    prompt.textContent = 'Viewing history.' + (rabbit.connectionIssue ? ' ' + rabbit.connectionIssue : '');
+    return;
+  }
+  if (rabbit.connectionIssue && !full) {
+    action.hidden = true;
+    prompt.textContent = rabbit.connectionIssue;
+    return;
+  }
   if (full) {
     prompt.textContent = scores[0] === scores[1] ? 'Draw.' : rabbitNames[scores[0] > scores[1] ? 1 : 2] + ' wins.';
     action.textContent = rabbit.wantsRematch ? 'Waiting for rematch' : rabbit.peerWantsRematch ? 'Accept rematch' : 'Play again';
-    action.disabled = !!rabbit.wantsRematch;
+    if (rabbit.connectionIssue) action.textContent = 'Opponent left';
+    action.disabled = !!rabbit.wantsRematch || !!rabbit.connectionIssue;
   } else if (turn) {
     prompt.textContent = !pickable ? 'Waiting for ' + rabbitNames[player] + '.' : selected == null
       ? rabbitNames[player] + ', choose a lit square.' : rabbitCoord(selected) + ' flips ' + preview.length + (preview.length === 1 ? ' stone.' : ' stones.');
@@ -625,6 +712,7 @@ function finishRabbitRound() {
     rabbit.last += ' Last square ' + rabbitCoord(empty) + ' became a rock.';
   }
   if (!rabbit.board.includes(0)) { rabbit.finished = true; phase = 'over'; }
+  recordRabbitPosition('Round ' + rabbit.round);
   rabbit.round++;
   rabbit.selected = null;
   rabbit.picks = {};
@@ -647,6 +735,7 @@ function playOthelloTurn(cell) {
     phase = 'over';
     rabbit.last += ' Neither player has a move.';
   } else rabbit.player = result.next;
+  recordRabbitPosition('Turn ' + (rabbit.round - 1));
   renderRabbit();
   if (phase === 'rabbit' && mode === 'cpu' && rabbit.player !== myPlayer) {
     const game = rabbit;
@@ -659,6 +748,7 @@ function playOthelloTurn(cell) {
 }
 
 function rabbitAction() {
+  if (!rabbit || rabbit.historyIndex !== null || rabbit.connectionIssue) return;
   if (phase === 'over' && rabbit.finished) {
     if (mode !== 'online') return startRabbit();
     if (!conn || rabbit.wantsRematch) return;
@@ -724,9 +814,10 @@ async function lockRabbitMove(game) {
 }
 
 function stopRabbitOnline(message) {
+  if (!rabbit) return;
   phase = 'over';
-  document.getElementById('rabbitPrompt').textContent = message;
-  document.getElementById('rabbitAction').hidden = true;
+  rabbit.connectionIssue = message;
+  renderRabbit();
 }
 
 function receiveRabbitMove(data) {

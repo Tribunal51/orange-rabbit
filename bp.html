@@ -206,6 +206,13 @@ body:has(#proScreen:not(.hidden)) {
   }
 }
 
+.boardHistory { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+.historyNav { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.boardHistory button { background: #233128; color: var(--ink); }
+.boardHistory summary { cursor: pointer; }
+#turnLog { display: grid; gap: 4px; max-height: 13rem; overflow: auto; padding: 4px; }
+#turnLog button { text-align: left; font-size: 13px; }
+#turnLog [aria-current="true"] { border-color: var(--amber); }
 </style>
   <script>
 const BorderPincer = (() => {
@@ -442,6 +449,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BorderPinc
         <button id="proAction" type="button" onclick="actBorderPincer()"></button>
         <button id="proDemo" class="proSecondary" type="button" onclick="demoBorderPincer()"></button>
         <button class="proBack" type="button" onclick="backToSetup()">Back to setup</button>
+        <section class="boardHistory" aria-label="Board history">
+          <nav class="historyNav" aria-label="Board history controls">
+            <button id="historyBack" type="button" onclick="browseHistory(this.value)">Back</button>
+            <button id="historyForward" type="button" onclick="browseHistory(this.value)">Forward</button>
+            <button id="historyLive" type="button" onclick="browseHistory('live')">Live</button>
+          </nav>
+          <details open><summary>Move log</summary><div id="turnLog"></div></details>
+        </section>
       </section>
     </div>
   </main>
@@ -515,6 +530,9 @@ function startBorderPincer() {
     demo: null,
     last: '',
   };
+  proGame.history = [{state: proGame.state, last: 'Opening position.'}];
+  proGame.historyIndex = null;
+  document.getElementById('turnLog').replaceChildren();
   phase = 'playing';
   proElement('setupScreen').classList.add('hidden');
   proElement('proScreen').classList.remove('hidden');
@@ -531,6 +549,7 @@ function proOption(label, selected, click) {
 }
 
 function proSelect(from, to = null) {
+  if (proGame.historyIndex !== null) return;
   proGame.from = from;
   proGame.to = to;
   renderBorderPincer();
@@ -581,6 +600,7 @@ function proTurnText(before, after, picks) {
 }
 
 function demoBorderPincer() {
+  if (proGame.historyIndex !== null || proGame.handoff || Object.keys(proGame.picks).length) return;
   if (proGame.demo?.result) {
     proGame.demo = null;
     return renderBorderPincer();
@@ -702,8 +722,8 @@ function proArrow(state, move, side) {
   return line;
 }
 
-function drawProMap(board, legal) {
-  const { state, player, from, to, demo, handoff } = proGame;
+function drawProMap(board, legal, entry) {
+  const { state, player, from, to, demo, handoff } = entry ? {state: board} : proGame;
   const side = demo ? 1 : player;
   const selected =
     demo && !demo.result ? demo.picks[1] : to == null ? null : { from, to };
@@ -800,14 +820,14 @@ function drawProMap(board, legal) {
       }),
     );
   }
-  const routes = demo
+  const routes = entry ? entry.moves || [] : demo
     ? [demo.picks[1], demo.picks[2]]
     : selected
       ? [selected]
       : [];
-  routes.forEach((move, i) =>
-    map.append(proArrow(state, move, demo ? i + 1 : side)),
-  );
+  routes.forEach((move, i) => {
+    if (move) map.append(proArrow(state, move, entry || demo ? i + 1 : side));
+  });
   map.append(...labels, ...pieces);
   proElement('proMapDesc').textContent = board.regions
     .map(
@@ -820,13 +840,48 @@ function drawProMap(board, legal) {
     .join('. ');
 }
 
+function browseHistory(position) {
+  if (!proGame || proGame.demo) return;
+  proGame.historyIndex = position === 'live' ? null : Number(position);
+  renderBorderPincer();
+}
+
+function renderHistory(game) {
+  const entries = game.history;
+  const latest = entries.length - 1;
+  const index = game.historyIndex;
+  const current = index ?? latest;
+  const back = document.getElementById('historyBack');
+  const forward = document.getElementById('historyForward');
+  back.value = index === null ? latest : Math.max(0, index - 1);
+  back.disabled = !!game.demo || index === 0;
+  forward.value = current < latest ? current + 1 : 'live';
+  forward.disabled = index === null;
+  document.getElementById('historyLive').disabled = index === null;
+  const log = document.getElementById('turnLog');
+  while (log.children.length < entries.length) {
+    const i = log.children.length;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = i ? 'Round ' + i + ' · ' + entries[i].last : 'Opening';
+    button.onclick = () => browseHistory(i);
+    log.append(button);
+  }
+  Array.from(log.children).forEach((button, i) => {
+    button.disabled = !!game.demo;
+    button.setAttribute('aria-current', String(i === index));
+  });
+}
+
 function renderBorderPincer() {
   const { state, player, from, to, handoff, demo } = proGame;
   const finished = state.round > BorderPincer.ROUNDS;
-  const board = demo?.result ? demo.after : state;
-  const interactive = !finished && !handoff && !demo;
+  const entry = proGame.history[proGame.historyIndex];
+  renderHistory(proGame);
+  const board = entry ? entry.state : demo?.result ? demo.after : state;
+  const interactive = !entry && !finished && !handoff && !demo;
   const legal = interactive ? BorderPincer.legal(state, player) : [];
-  drawProMap(board, legal);
+  drawProMap(board, legal, entry);
   const score1 = proScore(board, 1),
     score2 = proScore(board, 2);
   proElement('proScore1').textContent = score1;
@@ -844,6 +899,15 @@ function renderBorderPincer() {
     targets = proElement('proTargets');
   flags.replaceChildren();
   targets.replaceChildren();
+  if (entry) {
+    proElement('proRound').textContent = proGame.historyIndex ? 'After round ' + proGame.historyIndex : 'Opening';
+    proElement('proLast').textContent = entry.last;
+    heading.textContent = 'Board history';
+    prompt.textContent = 'Return to Live for the current position.';
+    action.hidden = lesson.hidden = true;
+    action.disabled = true;
+    return;
+  }
   action.hidden = !!demo;
   action.disabled = interactive && legal.length > 0 && to == null;
   lesson.hidden =
@@ -928,6 +992,7 @@ function renderBorderPincer() {
 }
 
 function actBorderPincer() {
+  if (proGame.historyIndex !== null) return;
   const game = proGame,
     state = game.state;
   if (state.round > BorderPincer.ROUNDS) return startBorderPincer();
@@ -948,6 +1013,7 @@ function actBorderPincer() {
   }
   const next = BorderPincer.resolve(state, game.picks[1], game.picks[2]);
   game.last = proTurnText(state, next, game.picks);
+  game.history.push({state: next, moves: [game.picks[1], game.picks[2]], last: game.last});
   game.state = next;
   game.picks = {};
   if (next.round > BorderPincer.ROUNDS) phase = 'over';
