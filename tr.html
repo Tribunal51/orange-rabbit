@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#152825" />
+    <title>Terrain Race | Orange Rabbit</title>
+    <link rel="icon" href="favicon.png" />
+    <script>
+const Confluence = (() => {
+  const RADIUS = 3;
+  const TERRAINS = [0, 1, 2, 3];
+  const EMPTY = 0;
+  const RIDGE = 3;
+  const UNREACHED = Infinity;
+  const MAX_TERRAIN_RUN = 6;
+  const MIN_OPENING_CHOICES = 3;
+  const MAX_OPENING_GAP = 1;
+  const MAX_ROUTE_ADVANTAGE = 2;
+  const HARD_SEARCH_ROUNDS = 3;
+  const HARD_LAND_MARGIN = 1.25;
+  const DIRECTIONS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+
+  /** @type {{q: number, r: number, neighbors: number[]}[]} */
+  const cells = [];
+  for (let r = -RADIUS; r <= RADIUS; r++) {
+    for (let q = -RADIUS; q <= RADIUS; q++) {
+      if (Math.abs(q + r) <= RADIUS) cells.push({ q, r, neighbors: [] });
+    }
+  }
+  const indexAt = (q, r) => cells.findIndex(cell => cell.q === q && cell.r === r);
+  for (const cell of cells) {
+    cell.neighbors = DIRECTIONS.map(([dq, dr]) => indexAt(cell.q + dq, cell.r + dr))
+      .filter(index => index >= 0);
+  }
+  const home = indexAt(-RADIUS, 0);
+  const rotate = index => cells.length - 1 - index;
+
+  /** @typedef {{terrain: number[], owners: number[], round: number}} State */
+
+  /** @param {number} seed @returns {State} */
+  function initial(seed = Date.now()) {
+    let randomState = seed >>> 1;
+    function randomTerrain() {
+      randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
+      return randomState >>> 30;
+    }
+    const owners = cells.map(() => EMPTY);
+    owners[home] = 1;
+    owners[rotate(home)] = 2;
+    const terrain = Array(cells.length);
+    do {
+      for (let i = 0; i < cells.length; i++) terrain[i] = randomTerrain();
+    } while (!balancedOpening({ terrain, owners }));
+    if (seed & 1) terrain.reverse();
+    return { terrain, owners, round: 1 };
+  }
+
+  function routeCosts(state, player) {
+    const start = state.owners.indexOf(player);
+    const cost = cells.map(() => UNREACHED);
+    const queue = [start];
+    cost[start] = 0;
+    for (const current of queue) {
+      for (const next of cells[current].neighbors) {
+        if (state.owners[next] !== EMPTY) continue;
+        const nextCost = cost[current] + Number(current === start || state.terrain[current] !== state.terrain[next]);
+        if (cost[next] <= nextCost) continue;
+        cost[next] = nextCost;
+        queue.push(next);
+      }
+    }
+    return cost;
+  }
+
+  function balancedOpening(state) {
+    const first = legal(state, 1);
+    const second = legal(state, 2);
+    if (Math.min(first.length, second.length) < MIN_OPENING_CHOICES) return false;
+    if (hasOversizedRegion(state.terrain, state.owners)) return false;
+    const best = (player, picks) => Math.max(...picks.map(terrain => reach(state, player, terrain).length));
+    if (Math.abs(best(1, first) - best(2, second)) > MAX_OPENING_GAP) return false;
+    const west = routeCosts(state, 1);
+    const east = routeCosts(state, 2);
+    const advantage = state.owners.reduce((sum, owner, i) =>
+      owner === EMPTY ? sum + Math.sign(west[i] - east[i]) : sum, 0);
+    return Math.abs(advantage) <= MAX_ROUTE_ADVANTAGE;
+  }
+
+  function hasOversizedRegion(terrain, owners) {
+    const seen = owners.map(owner => owner !== EMPTY);
+    for (let i = 0; i < cells.length; i++) {
+      if (seen[i]) continue;
+      const queue = [i];
+      seen[i] = true;
+      for (const index of queue) {
+        for (const next of cells[index].neighbors) {
+          if (seen[next] || terrain[next] !== terrain[i]) continue;
+          seen[next] = true;
+          queue.push(next);
+        }
+      }
+      if (queue.length > MAX_TERRAIN_RUN) return true;
+    }
+    return false;
+  }
+
+  function distances(state, player, terrain) {
+    const distance = cells.map(() => UNREACHED);
+    if (terrain === null) return distance;
+    const queue = [];
+    for (let index = 0; index < cells.length; index++) {
+      if (state.owners[index] === player) {
+        distance[index] = 0;
+        queue.push(index);
+      }
+    }
+    for (const index of queue) {
+      for (const next of cells[index].neighbors) {
+        if (state.owners[next] !== EMPTY || state.terrain[next] !== terrain || distance[next] !== UNREACHED) continue;
+        distance[next] = distance[index] + 1;
+        queue.push(next);
+      }
+    }
+    return distance;
+  }
+
+  /** @param {State} state @param {number} player @returns {number[]} */
+  function legal(state, player) {
+    const frontier = new Set();
+    for (let i = 0; i < cells.length; i++) {
+      if (state.owners[i] !== player) continue;
+      for (const next of cells[i].neighbors) {
+        if (state.owners[next] === EMPTY) frontier.add(state.terrain[next]);
+      }
+    }
+    return TERRAINS.filter(type => frontier.has(type));
+  }
+
+  /** @param {State} state @param {number} player @param {number|null} terrain @returns {number[]} */
+  function reach(state, player, terrain) {
+    const distance = distances(state, player, terrain);
+    return distance.flatMap((steps, index) => steps > 0 && steps !== UNREACHED ? [index] : []);
+  }
+
+  function expansionOptions(state, player) {
+    const options = legal(state, player);
+    if (!options.length) options.push(null);
+    return options.map(terrain => ({ terrain, distance: distances(state, player, terrain) }));
+  }
+
+  function settle(state, first, second) {
+    const owners = state.owners.map((owner, i) => {
+      if (owner !== EMPTY) return owner;
+      if (first[i] < second[i]) return 1;
+      if (second[i] < first[i]) return 2;
+      return first[i] === UNREACHED ? EMPTY : RIDGE;
+    });
+    return { terrain: state.terrain, owners, round: state.round + 1 };
+  }
+
+  /** @param {State} state @param {number|null} p1 @param {number|null} p2 @returns {State} */
+  function resolve(state, p1, p2) {
+    const picks = [p1, p2].map((terrain, index) => {
+      const options = legal(state, index + 1);
+      if (options.length ? !options.includes(terrain) : terrain !== null) {
+        throw new RangeError('Choose a terrain touching your land, or pass if none touches it.');
+      }
+      return distances(state, index + 1, terrain);
+    });
+    if (p1 === null && p2 === null) return state;
+    return settle(state, ...picks);
+  }
+
+  function landLead(state, player) {
+    let lead = 0;
+    for (const owner of state.owners) {
+      if (owner === player) lead++;
+      else if (owner === 3 - player) lead--;
+    }
+    return lead;
+  }
+
+  function replyScore(state, player, depth) {
+    const mine = expansionOptions(state, player);
+    const theirs = expansionOptions(state, 3 - player);
+    if (mine[0].terrain === null && theirs[0].terrain === null) return landLead(state, player);
+    return Math.max(...mine.map(option => optionScore(state, player, option, theirs, depth)));
+  }
+
+  function optionScore(state, player, option, replies, depth) {
+    const scores = replies.map(reply => {
+      const next = player === 1 ? settle(state, option.distance, reply.distance)
+        : settle(state, reply.distance, option.distance);
+      return depth > 1 ? replyScore(next, player, depth - 1) : landLead(next, player);
+    });
+    const mean = scores.reduce((sum, value) => sum + value, 0) / scores.length;
+    return (mean + Math.min(...scores)) / 2;
+  }
+
+  /** @param {State} state @param {number} player @param {string} level @param {() => number} rng @returns {number|null} */
+  function choose(state, player, level, rng = Math.random) {
+    const mine = expansionOptions(state, player);
+    if (mine.length === 1) return mine[0].terrain;
+    if (level === 'easy') return mine[Math.floor(rng() * mine.length)].terrain;
+    const replies = expansionOptions(state, 3 - player);
+    const hard = level === 'hard';
+    const scores = mine.map(option => optionScore(state, player, option, replies, hard ? HARD_SEARCH_ROUNDS : 1));
+    const threshold = Math.max(...scores) - (hard ? HARD_LAND_MARGIN : 0);
+    const candidates = mine.filter((option, index) => scores[index] >= threshold);
+    return candidates[Math.floor(rng() * candidates.length)].terrain;
+  }
+
+  return { cells, initial, legal, reach, resolve, choose };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = Confluence;
+
+</script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --paper: #eff3e7;
+        --soft: #bbc9bf;
+        --line: #42574e;
+        --panel: #1c302b;
+        --amber: #ffc476;
+        --violet: #d5b4ff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(
+          ellipse at 45% 0%,
+          #294039 0%,
+          #162925 53%,
+          #11211f 100%
+        );
+        color: var(--paper);
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        min-height: 100vh;
+      }
+      main {
+        width: min(1020px, 100%);
+        margin: auto;
+        padding: 22px clamp(14px, 4vw, 40px) 40px;
+      }
+      header,
+      .scorebar,
+      .score,
+      .terrain,
+      .actions {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        justify-content: space-between;
+        gap: 16px;
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 15px;
+      }
+      h1 {
+        font:
+          normal clamp(36px, 6vw, 65px)/1.02 Georgia,
+          serif;
+        letter-spacing: -0.06em;
+        margin: 10px 0;
+      }
+      h2 {
+        font:
+          normal 25px/1.15 Georgia,
+          serif;
+        margin: 0 0 10px;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      a,
+      summary {
+        color: var(--soft);
+      }
+      a {
+        font-size: 13px;
+        text-underline-offset: 3px;
+      }
+      .game {
+        display: grid;
+        grid-template-columns: minmax(0, 1.6fr) minmax(235px, 1fr);
+        gap: clamp(14px, 3vw, 32px);
+        align-items: start;
+        margin: 22px 0 12px;
+      }
+      .map {
+        background: radial-gradient(ellipse at center, #33463a, #192d28 72%);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 12px;
+        box-shadow: 0 12px 38px #09171250;
+      }
+      .scorebar {
+        justify-content: space-between;
+        gap: 8px;
+        padding: 1px 6px 10px;
+        color: var(--soft);
+        font-size: 13px;
+        border-bottom: 1px solid var(--line);
+      }
+      .score {
+        gap: 5px;
+      }
+      .score b {
+        font-size: 21px;
+      }
+      .sun {
+        color: var(--amber);
+      }
+      .moon {
+        color: var(--violet);
+      }
+      #map {
+        display: block;
+        margin: 6px auto 0;
+        width: 100%;
+        height: auto;
+        max-height: 62vh;
+        min-height: 180px;
+      }
+      #map [data-pickable='true'] {
+        cursor: pointer;
+      }
+      #map .land {
+        stroke: #24382e;
+        stroke-width: 1;
+      }
+      #map .gained .land {
+        stroke: #fff5c5;
+        stroke-width: 2.5;
+      }
+      #map .preview .land {
+        stroke: #fffaf0;
+        stroke-width: 3;
+        stroke-dasharray: 4 2;
+      }
+      #map .example .land {
+        stroke: #fffaf0;
+        stroke-width: 3;
+      }
+      figcaption {
+        font-size: 13px;
+        color: var(--soft);
+        margin: 8px 4px 0;
+        min-height: 20px;
+      }
+      figure {
+        margin: 0;
+      }
+      aside {
+        align-self: start;
+        padding: 10px 0 0;
+      }
+      fieldset {
+        margin: 0 0 14px;
+        padding: 0;
+        border: 0;
+      }
+      legend,
+      .label {
+        display: block;
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--soft);
+        margin-bottom: 5px;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button,
+      select,
+      input {
+        border: 1px solid var(--line);
+        color: var(--paper);
+        background: #21352f;
+        border-radius: 9px;
+        padding: 9px 12px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover:enabled,
+      select:hover {
+        border-color: #8ba18e;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      summary:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #f9d79d;
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button[aria-pressed='true'] {
+        border-color: var(--amber);
+        box-shadow: inset 0 0 0 1px var(--amber);
+      }
+      .actions {
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      input {
+        width: 100%;
+      }
+      .primary {
+        font-weight: 700;
+        background: #f7c782;
+        color: #263027;
+        border-color: transparent;
+        min-height: 44px;
+      }
+      .small {
+        font-size: 13px;
+      }
+      #terrainChoices {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+        margin: 12px 0;
+      }
+      .terrain {
+        gap: 7px;
+        padding: 9px 8px;
+        background: #21362f;
+      }
+      .icon {
+        width: 24px;
+        height: 24px;
+        flex: none;
+        border-radius: 5px;
+        display: inline-grid;
+        place-items: center;
+      }
+      .icon svg {
+        width: 21px;
+        height: 21px;
+      }
+      .legend {
+        display: flex;
+        gap: 8px 14px;
+        flex-wrap: wrap;
+        color: var(--soft);
+        font-size: 12px;
+        margin: 9px 4px 0;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .legend .icon {
+        width: 18px;
+        height: 18px;
+      }
+      .legend svg {
+        width: 16px;
+        height: 16px;
+      }
+      #status {
+        color: var(--soft);
+        font-size: 14px;
+        min-height: 21px;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        padding: 10px 0 0;
+        margin: 14px 0 0;
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        width: fit-content;
+      }
+      details ol {
+        padding-left: 22px;
+        margin: 7px 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 670px) {
+        main {
+          padding-top: 12px;
+        }
+        .game {
+          grid-template-columns: 1fr;
+          gap: 10px;
+          margin-top: 12px;
+        }
+        .map {
+          padding: 9px;
+        }
+        #map {
+          max-height: 43vh;
+        }
+        .scorebar {
+          padding-bottom: 5px;
+        }
+        aside {
+          padding-top: 4px;
+        }
+        h1 {
+          margin: 4px 0;
+        }
+        #terrainChoices {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        .terrain {
+          flex-direction: column;
+          line-height: 1.2;
+          font-size: 13px;
+          padding: 7px 4px;
+        }
+        .legend {
+          gap: 4px 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Terrain Race</h1>
+        <a href="index.html">All games</a>
+      </header>
+      <section class="game">
+        <figure class="map">
+          <div class="scorebar">
+            <span class="score sun">● Sun <b id="sunScore"></b></span
+            ><span id="round"></span
+            ><span class="score moon">◆ Moon <b id="moonScore"></b></span>
+          </div>
+          <p id="matchScore" class="small" hidden></p>
+          <svg
+            id="map"
+            role="img"
+            aria-labelledby="mapTitle mapDescription"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <title id="mapTitle">Territory map</title>
+            <desc id="mapDescription"></desc>
+            <defs>
+              <g
+                id="mark0"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-width="1.8"
+              >
+                <path d="M0 6Q-1 1 -6 -2M0 6Q0 -1 2 -6M0 6Q2 1 7 -1" />
+              </g>
+              <g id="mark1" fill="currentColor">
+                <path d="M0 -8L6 0H3L8 5H1V8H-1V5H-8L-3 0H-6Z" />
+              </g>
+              <g
+                id="mark2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M-7 -2Q-4 -5 0 -2T7 -2M-7 3Q-4 0 0 3T7 3" />
+              </g>
+              <g
+                id="mark3"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M-7 4Q-3 -4 1 1Q4 -3 7 0M-4 6H5" />
+              </g>
+            </defs>
+            <g id="land"></g>
+          </svg>
+          <div id="legend" class="legend" aria-label="Terrain key"></div>
+          <figcaption id="caption"></figcaption>
+        </figure>
+        <aside>
+          <section id="setup">
+            <h2>Your first move</h2>
+            <p>
+              Pick a kind of land along your border. If you pick forest, take
+              every forest you can reach by stepping from tree to tree across
+              shared edges. Then play the same island from the other home.
+              Whoever has more land across both halves wins.
+            </p>
+            <div class="actions">
+              <button id="example" type="button">Show one move</button>
+            </div>
+            <fieldset style="margin-top: 16px">
+              <legend>Players</legend>
+              <div class="actions">
+                <button id="cpu" aria-pressed="true">vs CPU</button
+                ><button id="local" aria-pressed="false">
+                  Two on one device
+                </button>
+              </div>
+            </fieldset>
+            <label id="levelLabel" class="label"
+              >CPU level
+              <select id="level">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+              </select></label
+            >
+            <label class="label" for="seed">Map seed</label>
+            <div class="actions">
+              <input
+                id="seed"
+                required
+                type="number"
+                min="0"
+                max="4294967295"
+                step="1"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="actions" style="margin-top: 12px">
+              <button class="primary" id="start">Play this map</button
+              ><button id="newPreview">New map</button>
+            </div>
+          </section>
+          <section id="play" hidden>
+            <h2 id="heading"></h2>
+            <p id="status" aria-live="polite"></p>
+            <div id="terrainChoices"></div>
+            <div class="actions">
+              <button id="action" class="primary"></button
+              ><button id="newGame" hidden>New map</button>
+            </div>
+          </section>
+          <details>
+            <summary>How to play</summary>
+            <ol>
+              <li>
+                Both players secretly pick a land type touching their territory.
+                Follow matching tiles across shared edges from anywhere along your border.
+              </li>
+              <li>
+                If both reach a tile, the shorter path through that land wins
+                it. An equal distance makes a ridge (×) that blocks both
+                players.
+              </li>
+              <li>
+                A player with no move passes. A round with no choice for either
+                side plays itself. Each leg ends when neither can grow. Swap
+                homes for the second leg. Add your land from both legs. Equal
+                totals draw.
+              </li>
+            </ol>
+            <p>Terrain Race is a variant of <a href="https://vogclub.com/en/s/filler/rules/0">Filler (7 Colors)</a>.</p>
+          </details>
+        </aside>
+      </section>
+    </main>
+    <script>
+      'use strict';
+      const ui = (id) => document.getElementById(id);
+      const terrainNames = ['Meadow', 'Forest', 'Water', 'Sand'];
+      const terrainColors = ['#afc76b', '#71af8d', '#80b9c2', '#d8b97d'];
+      const terrainInk = ['#374616', '#204b35', '#234c57', '#5d4825'];
+      const sideNames = ['Open', 'Sun', 'Moon', 'Ridge'];
+      const NS = 'http://www.w3.org/2000/svg';
+      const HEX = 20;
+      let state,
+        mode = 'cpu',
+        seed,
+        active = 1,
+        picks = {},
+        stage = 'setup',
+        selected = null;
+      let changed = [],
+        summary = '',
+        demo = false,
+        firstLeg = null;
+      function svg(tag, attrs) {
+        const el = document.createElementNS(NS, tag);
+        for (const [key, value] of Object.entries(attrs))
+          el.setAttribute(key, String(value));
+        return el;
+      }
+      function freshSeed() {
+        return crypto.getRandomValues(new Uint32Array(1))[0];
+      }
+      function badge(type) {
+        const span = document.createElement('span');
+        span.className = 'icon';
+        span.style.background = terrainColors[type];
+        const image = svg('svg', {
+          viewBox: '-11 -11 22 22',
+          'aria-hidden': 'true',
+        });
+        image.style.color = terrainInk[type];
+        image.append(svg('use', { href: '#mark' + type }));
+        span.append(image);
+        return span;
+      }
+      function projected(cell) {
+        return [Math.sqrt(3) * HEX * (cell.q + cell.r / 2), HEX * 1.5 * cell.r];
+      }
+      const HEX_DIRECTIONS = [
+        [1, 0],
+        [0, 1],
+        [-1, 1],
+        [-1, 0],
+        [0, -1],
+        [1, -1],
+      ];
+      const hexCorners = Array.from({ length: 6 }, (_, i) => {
+        const angle = (Math.PI * (i * 60 - 30)) / 180;
+        return [HEX * Math.cos(angle), HEX * Math.sin(angle)];
+      });
+      const hexPoints = hexCorners.map((point) => point.join(',')).join(' ');
+      function territoryBorder(board, index) {
+        const owner = board.owners[index];
+        const cell = Confluence.cells[index];
+        const point = (corner) => corner.map((value) => value * 0.91).join(' ');
+        let edges = '';
+        HEX_DIRECTIONS.forEach(([dq, dr], side) => {
+          const neighbor = cell.neighbors.find(
+            (i) =>
+              Confluence.cells[i].q === cell.q + dq &&
+              Confluence.cells[i].r === cell.r + dr,
+          );
+          if (neighbor !== undefined && board.owners[neighbor] === owner)
+            return;
+          edges +=
+            'M' +
+            point(hexCorners[side]) +
+            'L' +
+            point(hexCorners[(side + 1) % hexCorners.length]);
+        });
+        return edges;
+      }
+      function openingExample() {
+        const sunMoves = Confluence.legal(state, 1);
+        const moonMoves = Confluence.legal(state, 2);
+        let best;
+        for (const sun of sunMoves) {
+          for (const moon of moonMoves) {
+            const board = Confluence.resolve(state, sun, moon);
+            const ridges = score(3, board);
+            const sunGain = score(1, board) - score(1);
+            const moonGain = score(2, board) - score(2);
+            const length = Math.max(sunGain, moonGain);
+            if (
+              best &&
+              (best.ridges > ridges ||
+                (best.ridges === ridges && best.length >= length))
+            )
+              continue;
+            best = { sun, moon, board, ridges, length, sunGain, moonGain };
+          }
+        }
+        return best;
+      }
+      function score(side, board = state) {
+        return board.owners.filter((owner) => owner === side).length;
+      }
+      function exampleCaption(example) {
+        const { sun, moon, sunGain, moonGain, ridges } = example;
+        const gains =
+          'Sun picks ' +
+          terrainNames[sun] +
+          ' and gains ' +
+          sunGain +
+          '. Moon picks ' +
+          terrainNames[moon] +
+          ' and gains ' +
+          moonGain +
+          '.';
+        return (
+          gains +
+          (ridges
+            ? ' Equal paths made ' +
+              ridges +
+              (ridges === 1 ? ' ridge.' : ' ridges.')
+            : ' Outlined tiles are new land.')
+        );
+      }
+      function paintBoard() {
+        const example = stage === 'setup' && demo ? openingExample() : null;
+        const board = example ? example.board : state;
+        const highlight = new Set(
+          selected == null ? [] : Confluence.reach(state, active, selected),
+        );
+        const borderTiles = new Set(
+          stage === 'choose'
+            ? Confluence.legal(state, active).flatMap((terrain) =>
+                Confluence.reach(state, active, terrain),
+              )
+            : [],
+        );
+        const positions = Confluence.cells.map(projected);
+        const xs = positions.map((p) => p[0]),
+          ys = positions.map((p) => p[1]);
+        const lowX = Math.min(...xs) - HEX,
+          lowY = Math.min(...ys) - HEX;
+        ui('map').setAttribute(
+          'viewBox',
+          [
+            lowX,
+            lowY,
+            Math.max(...xs) + HEX - lowX,
+            Math.max(...ys) + HEX - lowY,
+          ].join(' '),
+        );
+        const tiles = Confluence.cells.map((cell, i) => {
+          const [x, y] = positions[i],
+            terrain = board.terrain[i],
+            owner = board.owners[i];
+          const tile = svg('g', {
+            transform: 'translate(' + x + ' ' + y + ')',
+          });
+          const pickable = borderTiles.has(i);
+          tile.dataset.pickable = pickable;
+          if (pickable)
+            tile.addEventListener('click', () => selectTerrain(terrain));
+          if (changed.includes(i)) tile.classList.add('gained');
+          if (highlight.has(i)) tile.classList.add('preview');
+          if (example && owner !== state.owners[i])
+            tile.classList.add('example');
+          const title = svg('title', {});
+          title.textContent =
+            '(' +
+            cell.q +
+            ', ' +
+            cell.r +
+            '), ' +
+            terrainNames[terrain] +
+            ', ' +
+            sideNames[owner];
+          tile.append(title);
+          tile.append(
+            svg('polygon', {
+              class: 'land',
+              points: hexPoints,
+              fill: owner === 3 ? '#64716b' : terrainColors[terrain],
+            }),
+          );
+          if (owner === 1 || owner === 2) {
+            const color = owner === 1 ? '#ffc476' : '#d5b4ff';
+            tile.append(
+              svg('polygon', { points: hexPoints, fill: color, opacity: 0.2 }),
+            );
+            const edges = territoryBorder(board, i);
+            if (edges) {
+              tile.append(
+                svg('path', {
+                  d: edges,
+                  fill: 'none',
+                  stroke: '#293028',
+                  'stroke-width': 4.8,
+                  'stroke-linecap': 'round',
+                }),
+              );
+              tile.append(
+                svg('path', {
+                  d: edges,
+                  fill: 'none',
+                  stroke: color,
+                  'stroke-width': 2.7,
+                  'stroke-linecap': 'round',
+                }),
+              );
+            }
+          }
+          if (owner === 3) {
+            tile.append(
+              svg('path', {
+                d: 'M-6 -6L6 6M6 -6L-6 6',
+                stroke: '#182721',
+                'stroke-width': 3,
+              }),
+            );
+          } else {
+            const mark = svg('use', {
+              href: '#mark' + terrain,
+              color: terrainInk[terrain],
+              transform: owner ? 'translate(0,-3)' : 'scale(1.15)',
+            });
+            tile.append(mark);
+            if (owner) {
+              tile.append(
+                owner === 1
+                  ? svg('circle', {
+                      cx: 0,
+                      cy: 9,
+                      r: 5.1,
+                      fill: '#ffc476',
+                      stroke: '#382b1e',
+                      'stroke-width': 1.8,
+                    })
+                  : svg('path', {
+                      d: 'M0 3L6 9L0 15L-6 9Z',
+                      fill: '#d5b4ff',
+                      stroke: '#38283e',
+                      'stroke-width': 1.8,
+                    }),
+              );
+            }
+          }
+          return tile;
+        });
+        ui('land').replaceChildren(...tiles);
+        ui('sunScore').textContent = score(1, board);
+        ui('moonScore').textContent = score(2, board);
+        const matchScore = ui('matchScore');
+        matchScore.hidden = !firstLeg;
+        if (firstLeg) {
+          matchScore.textContent = 'Match total · Sun ' + (firstLeg.sun + score(1, board))
+            + ' · Moon ' + (firstLeg.moon + score(2, board));
+        }
+        ui('mapDescription').textContent =
+          'Sun owns ' +
+          score(1, board) +
+          ' tiles, marked with circles. Moon owns ' +
+          score(2, board) +
+          ' tiles, marked with diamonds. ' +
+          tiles.map((tile) => tile.firstChild.textContent).join('. ');
+        ui('round').textContent = example
+          ? 'Example move'
+          : stage === 'setup'
+            ? 'Starting map'
+            : stage === 'end' || stage === 'interval'
+              ? firstLeg
+                ? 'Leg 2 score'
+                : 'Leg 1 score'
+              : 'Leg ' + (firstLeg ? 2 : 1) + ' · Round ' + state.round;
+        ui('caption').textContent = example
+          ? exampleCaption(example)
+          : stage === 'setup'
+            ? '● Sun starts here. ◆ Moon starts opposite.'
+            : stage === 'handoff'
+              ? 'Both choices stay hidden until the round ends.'
+              : summary;
+      }
+      function paint() {
+        ui('setup').hidden = stage !== 'setup';
+        ui('play').hidden = stage === 'setup';
+        paintBoard();
+        if (stage === 'setup') {
+          ui('example').textContent = demo
+            ? 'Back to starting map'
+            : 'Show one move';
+          return;
+        }
+        const finished = stage === 'end';
+        const interval = stage === 'interval';
+        const handoff = stage === 'handoff';
+        const choosing = stage === 'choose';
+        const choices = ui('terrainChoices');
+        choices.replaceChildren();
+        choices.hidden = !choosing;
+        ui('newGame').hidden = !finished;
+        const action = ui('action');
+        action.disabled = choosing && selected == null;
+        if (finished || interval) {
+          const sun = score(1),
+            moon = score(2);
+          if (interval) {
+            ui('heading').textContent = 'First leg complete';
+            ui('status').textContent =
+              'Sun ' +
+              sun +
+              ' · Moon ' +
+              moon +
+              '. Switch homes and add the return score to this one.';
+            action.textContent = 'Switch homes and play';
+          } else {
+            const sunTotal = firstLeg.sun + sun,
+              moonTotal = firstLeg.moon + moon;
+            ui('heading').textContent =
+              sunTotal === moonTotal
+                ? 'Match drawn'
+                : (sunTotal > moonTotal ? 'Sun' : 'Moon') + ' wins the match';
+            ui('status').textContent =
+              'Leg 1: Sun ' +
+              firstLeg.sun +
+              ' · Moon ' +
+              firstLeg.moon +
+              '. Leg 2: Sun ' +
+              sun +
+              ' · Moon ' +
+              moon +
+              '. Total: Sun ' +
+              sunTotal +
+              ' · Moon ' +
+              moonTotal +
+              '.';
+            action.textContent = 'Rematch';
+          }
+          return;
+        }
+        ui('heading').textContent = handoff
+          ? 'Pass to ' + sideNames[active]
+          : sideNames[active] + ', choose land';
+        action.textContent = handoff
+          ? 'I’m ready'
+          : selected == null
+            ? 'Lock choice'
+            : 'Lock ' + terrainNames[selected];
+        if (handoff) {
+          ui('status').textContent =
+            'Hand over the device. Press ready when only you can see it.';
+          return;
+        }
+        const moves = Confluence.legal(state, active);
+        ui('status').textContent =
+          selected == null
+            ? 'Choose a terrain to preview its path.'
+            : terrainNames[selected] +
+              ' could gain ' +
+              Confluence.reach(state, active, selected).length +
+              ' tiles before the other player’s move.';
+        for (const [i, name] of terrainNames.entries()) {
+          const button = document.createElement('button');
+          button.className = 'terrain';
+          button.disabled = !moves.includes(i);
+          button.setAttribute('aria-pressed', String(i === selected));
+          button.append(badge(i), name);
+          button.onclick = () => selectTerrain(i);
+          choices.append(button);
+        }
+      }
+      function selectTerrain(type) {
+        selected = type;
+        paint();
+      }
+      function preview(nextSeed) {
+        seed = nextSeed;
+        firstLeg = null;
+        ui('seed').value = seed;
+        state = Confluence.initial(seed);
+        active = 1;
+        stage = 'setup';
+        selected = null;
+        demo = false;
+        changed = [];
+        summary = '';
+        paint();
+      }
+      function beginRound(previousPlayer) {
+        selected = null;
+        picks = {};
+        const beforeAuto = state;
+        let sunMoves = Confluence.legal(state, 1);
+        let moonMoves = Confluence.legal(state, 2);
+        while (sunMoves.length || moonMoves.length) {
+          const forced = sunMoves.length <= 1 && moonMoves.length <= 1;
+          const cpuAlone = mode === 'cpu' && !sunMoves.length;
+          if (!forced && !cpuAlone) break;
+          const moon =
+            moonMoves.length > 1
+              ? Confluence.choose(state, 2, ui('level').value)
+              : (moonMoves[0] ?? null);
+          state = Confluence.resolve(state, sunMoves[0] ?? null, moon);
+          sunMoves = Confluence.legal(state, 1);
+          moonMoves = Confluence.legal(state, 2);
+        }
+        const autoRounds = state.round - beforeAuto.round;
+        if (autoRounds) {
+          const gained = (side) => score(side) - score(side, beforeAuto);
+          const ridges = gained(3);
+          changed.push(
+            ...state.owners.flatMap((owner, i) =>
+              owner === beforeAuto.owners[i] ? [] : [i],
+            ),
+          );
+          summary +=
+            ' Automatic growth (' +
+            autoRounds +
+            (autoRounds === 1 ? ' round): ' : ' rounds): ') +
+            'Sun +' +
+            gained(1) +
+            ' · Moon +' +
+            gained(2) +
+            (ridges ? ' · ridges +' + ridges : '') +
+            '.';
+        }
+        if (!sunMoves.length && !moonMoves.length) {
+          stage = firstLeg ? 'end' : 'interval';
+          paint();
+          return;
+        }
+        if (!sunMoves.length) picks[1] = null;
+        if (!moonMoves.length) picks[2] = null;
+        else if (mode === 'cpu')
+          picks[2] = Confluence.choose(state, 2, ui('level').value);
+        active = mode === 'cpu' || !(1 in picks) ? 1 : 2;
+        stage =
+          mode === 'local' && previousPlayer && previousPlayer !== active
+            ? 'handoff'
+            : 'choose';
+        paint();
+      }
+      function resolveRound() {
+        const before = state;
+        state = Confluence.resolve(before, picks[1], picks[2]);
+        changed = state.owners.flatMap((owner, i) =>
+          owner !== before.owners[i] ? [i] : [],
+        );
+        const moveLabel = (side) =>
+          picks[side] == null ? 'passed' : terrainNames[picks[side]];
+        const gained = (side) =>
+          changed.filter((i) => state.owners[i] === side).length;
+        const ridges = gained(3);
+        summary =
+          'Sun ' +
+          moveLabel(1) +
+          ' +' +
+          gained(1) +
+          ' · Moon ' +
+          moveLabel(2) +
+          ' +' +
+          gained(2) +
+          (ridges
+            ? ' · ' + ridges + ' ridge' + (ridges === 1 ? '' : 's')
+            : '') +
+          '.';
+        beginRound(active);
+      }
+      function act() {
+        if (stage === 'end' || stage === 'interval') {
+          firstLeg =
+            stage === 'interval' ? { sun: score(1), moon: score(2) } : null;
+          state = Confluence.initial(seed);
+          if (firstLeg)
+            state.owners = state.owners.map((owner) =>
+              owner === 1 || owner === 2 ? 3 - owner : owner,
+            );
+          changed = [];
+          summary = firstLeg
+            ? 'Return leg. Sun and Moon switched homes.'
+            : 'New match on the same map.';
+          beginRound(null);
+          return;
+        }
+        if (stage === 'handoff') {
+          stage = 'choose';
+          paint();
+          return;
+        }
+        if (stage !== 'choose' || selected == null) return;
+        picks[active] = selected;
+        selected = null;
+        if (1 in picks && 2 in picks) {
+          resolveRound();
+          return;
+        }
+        active = 3 - active;
+        stage = 'handoff';
+        paint();
+      }
+      function setMode(value) {
+        mode = value;
+        ui('cpu').setAttribute('aria-pressed', String(mode === 'cpu'));
+        ui('local').setAttribute('aria-pressed', String(mode === 'local'));
+        ui('levelLabel').hidden = mode !== 'cpu';
+      }
+      document.addEventListener('DOMContentLoaded', () => {
+        for (const [i, name] of terrainNames.entries()) {
+          const item = document.createElement('span');
+          item.append(badge(i), name);
+          ui('legend').append(item);
+        }
+        ui('cpu').onclick = () => setMode('cpu');
+        ui('local').onclick = () => setMode('local');
+        ui('seed').oninput = (e) => {
+          if (e.target.value !== '' && e.target.validity.valid)
+            preview(Number(e.target.value));
+        };
+        ui('example').onclick = () => {
+          demo = !demo;
+          paint();
+        };
+        ui('newPreview').onclick = ui('newGame').onclick = () =>
+          preview(freshSeed());
+        ui('start').onclick = () => {
+          if (!ui('seed').reportValidity() || ui('seed').value === '') return;
+          demo = false;
+          summary = '';
+          beginRound(null);
+        };
+        ui('action').onclick = act;
+        preview(freshSeed());
+      });
+    </script>
+  </body>
+</html>

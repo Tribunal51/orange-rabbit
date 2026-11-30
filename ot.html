@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; connect-src 'self' wss://*.peerjs.com https://*.peerjs.com https://*.metered.live https://*.metered.ca; script-src 'self' 'unsafe-inline' https://unpkg.com;">
+  <title>Othello</title>
+  <link rel="icon" href="favicon.png"><style>
+* { box-sizing:border-box; }
+:root { color-scheme:dark; }
+body { margin:0; padding:18px clamp(12px,4vw,34px) 30px; min-height:100vh; color:#f6eedf; background:radial-gradient(ellipse at top,#2e423b,#101a1a 72%); font:16px/1.48 system-ui,sans-serif; }
+.hidden { display:none!important; }
+.homeLink, #rabbitRules a { color:#cadad0; text-underline-offset:3px; }
+.homeLink { font-size:13px; }
+h1,h2,h3,p { margin:0; }
+.rabbitSetupCard { width:min(100%,470px); margin:clamp(24px,9vh,80px) auto; padding:clamp(18px,4vw,32px); border:1px solid #43574d; border-radius:16px; background:#20312b; }
+.rabbitSetupCard p { color:#d3dfd5; margin:14px 0; }
+.rabbitSetupCard fieldset { border:0; padding:0; margin:18px 0; }
+.rabbitSetupCard label,.rabbitSetupCard legend { display:block; color:#c7d7cb; font-size:14px; margin-bottom:5px; }
+.rabbitModes { display:flex; flex-wrap:wrap; gap:5px; }
+.rabbitSetupCard button,.rabbitSetupCard select,#rabbitRules button,.rabbitSetupCard input { color:inherit; font:inherit; background:#304239; padding:8px 12px; border:1px solid #586e60; border-radius:8px; }
+.rabbitSetupCard button,#rabbitRules button { cursor:pointer; }
+.rabbitSetupCard button[aria-pressed=true] { border-color:#ffba7d; box-shadow:inset 0 0 0 1px #ffba7d; }
+.rabbitSetupCard .rabbitPrimary,#rabbitRules button { background:#ffb574; color:#24190e; font-weight:700; border-color:transparent; }
+.rabbitPrimary { margin-top:10px; }
+#rabbitInvite { margin:12px 0; }
+#roomLink { width:100%; margin-bottom:6px; }
+#rabbitRules { width:min(450px,92vw); max-height:85vh; border:1px solid #668172; border-radius:14px; background:#20312b; color:#f4eddd; padding:22px; }
+#rabbitRules::backdrop { background:#06110ed9; }
+#rabbitRules p { margin:8px 0 12px; }
+#rabbitRules h2 { font:32px Georgia,serif; }
+#rabbitScreen, .rabbitExample { --amber: #ffae64; --jade: #78d7bb; }
+.rabbitExample { display: grid; grid-template-columns: repeat(3, 1fr) auto repeat(3, 1fr); align-items: center; gap: 4px; max-width: 260px; margin: 12px 0; }
+#rabbitScreen {
+  width: min(100%, 490px, max(300px, calc(100svh - 245px)));
+  margin: 8px auto 0;
+  font-family: 'Segoe UI', sans-serif;
+}
+body:has(#rabbitScreen:not(.hidden)) .homeLink { position: static; align-self: flex-start; }
+body:has(#rabbitScreen:not(.hidden)) { padding-block: 12px 20px; background: radial-gradient(ellipse at top, #273331, #101a1a 70%); }
+.rabbitHeader, .rabbitScores { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rabbitHeader h1 { font: 500 clamp(30px, 7vw, 44px) Georgia, serif; letter-spacing: -1.4px; color: #fff3dc; }
+#rabbitScreen button { font-family: inherit; cursor: pointer; }
+.rabbitHeader button, .rabbitBack { border: 0; background: transparent; color: #d4ded8; text-decoration: underline; text-underline-offset: 4px; padding: 10px; }
+.rabbitScores { border-block: 1px solid #43514e; margin: 12px 0; padding: 10px 2px; color: #c1ceca; font-size: 13px; }
+.rabbitScores b { font-size: 20px; margin-left: 4px; }
+.rabbitScores span:first-child { color: var(--amber); }
+.rabbitScores span:last-child { color: var(--jade); }
+#rabbitBoard { display: grid; gap: 3px; grid-template-columns: repeat(var(--board-size,7),minmax(0,1fr)); }
+.rabbitCell { aspect-ratio: 1; padding: 0; position: relative; border: 1px solid #50605b; border-radius: 6px; background: #30413d; display: grid; place-items: center; }
+.rabbitCell small { color: #c3d0c7; font-size: clamp(8px,2vw,11px); }
+.rabbitCell i { width: 62%; aspect-ratio: 1; display: block; }
+.rabbitCell.amber i { border-radius: 50%; background: var(--amber); box-shadow: inset 0 -3px 0 #d77a41; }
+.rabbitCell.jade i { border-radius: 24%; background: var(--jade); box-shadow: inset 0 -3px 0 #399778; }
+.rabbitCell.rock i { width: 32%; background: #aab5af; transform: rotate(45deg); border-radius: 3px; }
+.rabbitCell.legal { border-color:#b1cbbc; background:#40574d; }
+.rabbitCell.unavailable small { opacity:.46; }
+.rabbitCell.selected { outline: 3px solid #fff3cf; outline-offset: -4px; }
+.rabbitCell.preview i { outline: 2px dashed white; outline-offset: 2px; }
+.rabbitCell.landed { border: 2px solid #dbe2d8; }
+.rabbitCell.flipped i { outline: 1px solid #fff8; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .rabbitCell.flipped i { animation: rabbitFlip .4s ease-out; } }
+@keyframes rabbitFlip { from { transform: scaleX(.2); } to { transform: scaleX(1); } }
+#rabbitLast { color: #b3c6bb; font-size: 13px; min-height: 18px; margin-top: 12px; }
+#rabbitPrompt { margin: 9px 0 12px; color: #f6eedf; min-height: 22px; }
+#rabbitAction { border: 0; background: #ffb574; border-radius: 8px; font-weight: 700; color: #24190e; padding: 12px 20px; }
+#rabbitAction:disabled { opacity: .5; cursor: default; }
+.rabbitBack { float: right; }
+
+</style>
+  <script>
+function othelloCapturesFor(size) {
+  const STEPS = [-1, 0, 1];
+  const rays = Array.from({ length: size * size }, (_, origin) => {
+    const lines = [];
+    for (const dy of STEPS) for (const dx of STEPS) {
+      if (!dx && !dy) continue;
+      const line = [];
+      let x = origin % size + dx;
+      let y = Math.floor(origin / size) + dy;
+      while (x >= 0 && x < size && y >= 0 && y < size) {
+        line.push(y * size + x);
+        x += dx;
+        y += dy;
+      }
+      if (line.length >= 2) lines.push(line);
+    }
+    return lines;
+  });
+
+  return function captures(board, origin, player) {
+    const flipped = [];
+    const opponent = 3 - player;
+    for (const ray of rays[origin]) {
+      let run = 0;
+      while (run < ray.length && board[ray[run]] === opponent) run++;
+      if (run && run < ray.length && board[ray[run]] === player) {
+        for (let i = 0; i < run; i++) flipped.push(ray[i]);
+      }
+    }
+    return flipped;
+  };
+}
+
+const OrangeRabbit = (() => {
+  const SIZE = 7;
+  const CELLS = SIZE * SIZE;
+  const EMPTY = 0;
+  const ROCK = 3;
+  const PLAYERS = [1, 2];
+  const CORNER_BONUS = 2;
+  const EDGE_BONUS = 0.45;
+  const MEDIUM_NOISE = 2;
+  const HARD_NOISE = 0.65;
+  const REPLY_LIMIT = 5;
+  const COUNTERPLAY_WEIGHT = 0.55;
+
+  const captures = othelloCapturesFor(SIZE);
+
+  const edgeBonus = Array.from({ length: CELLS }, (_, cell) => {
+    const x = cell % SIZE;
+    const y = Math.floor(cell / SIZE);
+    const edgeX = x === 0 || x === SIZE - 1;
+    const edgeY = y === 0 || y === SIZE - 1;
+    if (edgeX && edgeY) return CORNER_BONUS;
+    return edgeX || edgeY ? EDGE_BONUS : 0;
+  });
+
+  function initial() {
+    const board = Array(CELLS).fill(EMPTY);
+    const center = Math.floor(CELLS / 2);
+    board[center - 1] = board[center + 1] = 1;
+    board[center - SIZE] = board[center + SIZE] = 2;
+    return board;
+  }
+
+  function resolve(board, a, b) {
+    if (![a, b].every(cell => Number.isInteger(cell) && board[cell] === EMPTY)) {
+      throw new RangeError('Choose an empty square for each player.');
+    }
+    const next = board.slice();
+    if (a === b) {
+      next[a] = ROCK;
+      return { board: next, flips: [[], []] };
+    }
+    next[a] = 1;
+    next[b] = 2;
+    const flips = [captures(next, a, 1), captures(next, b, 2)];
+    for (const player of PLAYERS) {
+      for (const cell of flips[player - 1]) next[cell] = player;
+    }
+    return { board: next, flips };
+  }
+
+  function squareValue(cell, spaceLeft) {
+    return 1 + edgeBonus[cell] * spaceLeft / CELLS;
+  }
+
+  function flipValue(cells, spaceLeft) {
+    return cells.reduce((total, cell) => total + 2 * squareValue(cell, spaceLeft), 0);
+  }
+
+  function bestCapture(board, moves, player) {
+    let best = 0;
+    for (const cell of moves) {
+      if (board[cell] === EMPTY) {
+        best = Math.max(best, flipValue(captures(board, cell, player), moves.length));
+      }
+    }
+    return best;
+  }
+
+  function scoreReply(board, moves, player, cell, reply) {
+    if (cell === reply) return 0;
+    const opponent = 3 - player;
+    const result = player === 1 ? resolve(board, cell, reply) : resolve(board, reply, cell);
+    const gain = flipValue(result.flips[player - 1], moves.length);
+    const loss = flipValue(result.flips[opponent - 1], moves.length);
+    const future = bestCapture(result.board, moves, player) - bestCapture(result.board, moves, opponent);
+    return squareValue(cell, moves.length) - squareValue(reply, moves.length)
+      + gain - loss + COUNTERPLAY_WEIGHT * future;
+  }
+
+  function choose(board, player, difficulty, rng = Math.random) {
+    const moves = [];
+    for (let cell = 0; cell < CELLS; cell++) if (board[cell] === EMPTY) moves.push(cell);
+    if (!moves.length) return -1;
+    if (difficulty === 'easy') return moves[Math.floor(rng() * moves.length)];
+
+    const hard = difficulty === 'hard';
+    const rank = side => moves.map(cell => ({
+      cell,
+      score: squareValue(cell, moves.length) + flipValue(captures(board, cell, side), moves.length)
+        + rng() * (hard ? HARD_NOISE : MEDIUM_NOISE)
+    })).sort((a, b) => b.score - a.score);
+
+    const ranked = rank(player);
+    if (!hard) return ranked[0].cell;
+    const replies = rank(3 - player).slice(0, REPLY_LIMIT);
+    let best = -Infinity;
+    let choice = ranked[0].cell;
+    for (const { cell } of ranked) {
+      const scores = replies.map(reply => scoreReply(board, moves, player, cell, reply.cell));
+      const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+      const score = (mean + Math.min(...scores)) / 2 + HARD_NOISE * rng();
+      if (score > best) {
+        best = score;
+        choice = cell;
+      }
+    }
+    return choice;
+  }
+
+  return { SIZE, initial, resolve, captures, choose };
+})();
+
+const OthelloTurn = (() => {
+  const SIZE = 8;
+  const CELLS = SIZE * SIZE;
+  const CORNERS = [0, SIZE - 1, CELLS - SIZE, CELLS - 1];
+  const HARD_DEPTH = 3;
+  const CORNER_VALUE = 12;
+  const MOBILITY_VALUE = 2;
+  const WIN_VALUE = 1000;
+  const captures = othelloCapturesFor(SIZE);
+
+  function initial() {
+    const board = Array(CELLS).fill(0);
+    const middle = (SIZE / 2 - 1) * (SIZE + 1);
+    board[middle] = board[middle + SIZE + 1] = 2;
+    board[middle + 1] = board[middle + SIZE] = 1;
+    return board;
+  }
+
+  function legal(board, player) {
+    const moves = [];
+    for (let cell = 0; cell < CELLS; cell++) {
+      if (board[cell] === 0 && captures(board, cell, player).length) moves.push(cell);
+    }
+    return moves;
+  }
+
+  function play(board, cell, player) {
+    const flips = Number.isInteger(cell) && board[cell] === 0 ? captures(board, cell, player) : [];
+    if (!flips.length) throw new RangeError('Choose a square that flips a rival stone.');
+    const nextBoard = board.slice();
+    nextBoard[cell] = player;
+    for (const target of flips) nextBoard[target] = player;
+    const opponent = 3 - player;
+    const opponentCanPlay = legal(nextBoard, opponent).length > 0;
+    const next = opponentCanPlay ? opponent : legal(nextBoard, player).length ? player : 0;
+    return { board: nextBoard, flips, next, passed: next === player ? opponent : 0 };
+  }
+
+  function search(board, turn, side, depth, alpha, beta) {
+    const lead = board.reduce((sum, owner) => sum + Number(owner === side) - Number(owner === 3 - side), 0);
+    if (!turn) return Math.sign(lead) * WIN_VALUE + lead;
+    if (!depth) {
+      const corners = CORNERS.reduce((sum, i) => sum + Number(board[i] === side) - Number(board[i] === 3 - side), 0);
+      return lead + CORNER_VALUE * corners + MOBILITY_VALUE * (legal(board, side).length - legal(board, 3 - side).length);
+    }
+    const maximize = turn === side;
+    let best = maximize ? -Infinity : Infinity;
+    for (const cell of legal(board, turn)) {
+      const move = play(board, cell, turn);
+      const score = search(move.board, move.next, side, depth - 1, alpha, beta);
+      best = maximize ? Math.max(best, score) : Math.min(best, score);
+      if (maximize) alpha = Math.max(alpha, best);
+      else beta = Math.min(beta, best);
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
+
+  function choose(board, player, difficulty, rng = Math.random) {
+    const moves = legal(board, player);
+    if (!moves.length) return -1;
+    if (difficulty === 'easy') return moves[Math.floor(rng() * moves.length)];
+    const scores = moves.map(cell => {
+      const move = play(board, cell, player);
+      if (difficulty === 'medium') return move.flips.length + (CORNERS.includes(cell) ? CORNER_VALUE : 0);
+      return search(move.board, move.next, player, HARD_DEPTH - 1, -Infinity, Infinity);
+    });
+    const best = Math.max(...scores);
+    const candidates = moves.filter((_, i) => scores[i] === best);
+    return candidates[Math.floor(rng() * candidates.length)];
+  }
+
+  return { SIZE, initial, legal, captures, play, choose };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = OrangeRabbit;
+
+</script><script>
+async function fetchIceServers() {
+  try {
+    const r = await fetch('https://orange-rabbit.metered.live/api/v1/turn/credentials?apiKey=eb0eba44e2c776127c892a044cf44999c5a6');
+    if (!r.ok) throw 0;
+    return { iceServers: await r.json() };
+  } catch (_) {
+    return {
+      iceServers: [
+        { urls: 'stun:stun.relay.metered.ca:80' },
+        { urls: 'turn:global.relay.metered.ca:80', username: '58b8d0b18984b4d0406a9640', credential: 'u3embk/opEADZGUr' },
+        { urls: 'turn:global.relay.metered.ca:443', username: '58b8d0b18984b4d0406a9640', credential: 'u3embk/opEADZGUr' }
+      ]
+    };
+  }
+}
+
+</script>
+</head>
+<body>
+<a class="homeLink" href="index.html">All games</a>
+<main id="setupScreen" class="rabbitSetupCard">
+  <header class="rabbitHeader"><h1>Othello</h1><button onclick="showRules()">Rules</button></header>
+  <p id="variantSummary">Pick in secret, then reveal both moves together on a 7 by 7 board.</p>
+  <fieldset><legend>Game</legend><div class="rabbitModes" id="rabbitVariants">
+    <button value="parallel" onclick="setOthelloVariant(this.value)" aria-pressed="true">Parallel</button>
+    <button value="turn" onclick="setOthelloVariant(this.value)" aria-pressed="false">Turn by turn</button>
+  </div></fieldset>
+  <fieldset><legend>Players</legend><div class="rabbitModes" id="rabbitModes">
+    <button value="cpu" onclick="setRabbitMode(this.value)" aria-pressed="false">Single player</button>
+    <button value="local" onclick="setRabbitMode(this.value)" aria-pressed="true">Two on one device</button>
+    <button value="online" onclick="setRabbitMode(this.value)" aria-pressed="false">Online</button>
+  </div></fieldset>
+  <label id="rabbitDifficulty" class="hidden">CPU level <select onchange="cpuDifficulty=this.value"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+  <button class="rabbitPrimary" id="rabbitStart" onclick="launchRabbit()">Start game</button>
+</main>
+<main id="lobbyScreen" class="rabbitSetupCard hidden">
+  <h1>Othello</h1><p id="rabbitRoomStatus" aria-live="polite"></p>
+  <div id="rabbitInvite" class="hidden"><label for="roomLink">Room link</label><input id="roomLink" readonly><button id="rabbitCopy" onclick="copyRabbitLink()">Copy link</button></div>
+  <button onclick="backToSetup()">Back to setup</button>
+</main>
+  <main id="rabbitScreen" class="hidden">
+    <header class="rabbitHeader"><h1>Othello</h1><button onclick="showRules()">Rules</button></header>
+    <div class="rabbitScores"><span>Amber <b id="rabbitAmber">0</b></span><span id="rabbitRound"></span><span>Jade <b id="rabbitJade">0</b></span></div>
+    <div id="rabbitBoard" aria-label="Territory board"></div>
+    <p id="rabbitLast" aria-live="polite"></p>
+    <p id="rabbitPrompt" aria-live="polite"></p>
+    <button id="rabbitAction" onclick="rabbitAction()"></button>
+    <button class="rabbitBack" onclick="backToSetup()">Back to setup</button>
+  </main>
+<dialog id="rabbitRules">
+      <h2>Othello</h2>
+      <div id="parallelRules"><h3>Parallel</h3>
+      <p>When the board is full, whoever has more stones wins. The same number is a tie.</p>
+      <h3>Pick a spot</h3>
+      <p>Each of you secretly picks any empty square. Show both picks together. If you picked the same square, put a rock there. Otherwise, put down both stones.</p>
+      <h3>Catch a line</h3>
+      <p>Start at the stone you just put down. Look across, up, down, and along the diagonals. You catch their stones when they form a straight line between your new stone and another of yours. A gap or a rock stops the line.</p>
+      <figure class="rabbitExample" role="img" aria-label="Amber circle, Jade square, empty spot. Place an Amber circle in the empty spot. Now all three are Amber circles.">
+        <span class="rabbitCell amber"><i></i></span><span class="rabbitCell jade"><i></i></span><span class="rabbitCell">+</span>
+        <span>→</span>
+        <span class="rabbitCell amber"><i></i></span><span class="rabbitCell amber"><i></i></span><span class="rabbitCell amber"><i></i></span>
+      </figure>
+      <p>First point to all the stones each player caught. Then turn them all once. Each caught stone becomes the color of the player who caught it. You can play a stone even if it catches nothing.</p>
+      <p>If one empty square is left, it becomes a rock.</p>
+      <p>The line-flipping rule comes from <a href="https://www.worldothello.org/about/about-othello/othello-rules/official-rules/english" style="color:inherit">Othello</a>. The parallel variant adds secret, simultaneous moves and rocks.</p>
+      </div><div id="turnRules" class="hidden"><h3>Turn by turn</h3>
+      <p>Amber goes first on an 8 by 8 board. Put a stone on an empty square that traps at least one rival stone between it and another of yours. Flip every line you trap, horizontally, vertically or diagonally.</p>
+      <p>The lit squares show your legal moves. Select one to preview its flips, then play it. If you have no move, your turn passes automatically. When neither player can move, whoever has more stones wins. Equal counts draw.</p>
+      <p><a href="https://www.worldothello.org/about/about-othello/othello-rules/official-rules/english">Official Othello rules</a></p></div>
+      <button class="rulesCloseBtn" onclick="document.getElementById('rabbitRules').close()">Got it</button></dialog>
+<script>
+'use strict';
+
+const rabbitNames = ['Empty', 'Amber', 'Jade', 'Rock'];
+let mode = 'local';
+let variant = 'parallel';
+let matchNumber = 0;
+let phase = 'setup';
+let myPlayer = 1;
+let cpuDifficulty = 'medium';
+let peer, conn;
+let roomAttempt = 0;
+let peerScript;
+let rabbit;
+
+function otherPlayer(player) { return 3 - player; }
+
+function showRules() { document.getElementById('rabbitRules').showModal(); }
+
+function setOthelloVariant(next) {
+  variant = next;
+  for (const button of document.querySelectorAll('#rabbitVariants button')) button.setAttribute('aria-pressed', String(next === button.value));
+  document.getElementById('parallelRules').classList.toggle('hidden', next !== 'parallel');
+  document.getElementById('turnRules').classList.toggle('hidden', next !== 'turn');
+  document.getElementById('variantSummary').textContent = next === 'turn'
+    ? 'Take turns on an 8 by 8 board. Each move must flip a rival stone.'
+    : 'Pick in secret, then reveal both moves together on a 7 by 7 board.';
+}
+
+function setRabbitMode(next) {
+  mode = next;
+  for (const button of document.querySelectorAll('#rabbitModes button')) button.setAttribute('aria-pressed', String(next === button.value));
+  document.getElementById('rabbitDifficulty').classList.toggle('hidden', next !== 'cpu');
+  document.getElementById('rabbitStart').textContent = next === 'online' ? 'Create room' : 'Start game';
+}
+
+function backToSetup() {
+  roomAttempt++;
+  matchNumber = 0;
+  const oldPeer = peer;
+  peer = conn = null;
+  oldPeer?.destroy();
+  phase = 'setup';
+  rabbit = null;
+  rabbitIncoming = Promise.resolve();
+  document.getElementById('rabbitScreen').classList.add('hidden');
+  document.getElementById('lobbyScreen').classList.add('hidden');
+  document.getElementById('setupScreen').classList.remove('hidden');
+  history.replaceState(null,'',location.pathname + location.search);
+}
+
+function launchRabbit() {
+  myPlayer = 1;
+  if (mode === 'online') return openRabbitRoom();
+  startRabbit();
+}
+
+async function copyRabbitLink() {
+  const input = document.getElementById('roomLink');
+  try {
+    await navigator.clipboard.writeText(input.value);
+    document.getElementById('rabbitCopy').textContent = 'Copied';
+  } catch {
+    input.focus();
+    input.select();
+  }
+}
+
+function loadRabbitPeer() {
+  if (window.Peer) return Promise.resolve();
+  if (!peerScript) peerScript = new Promise((resolve,reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+    script.onload = resolve;
+    script.onerror = () => { peerScript = null; script.remove(); reject(new Error('Could not load the online connection.')); };
+    document.head.append(script);
+  });
+  return peerScript;
+}
+
+async function openRabbitRoom(roomId) {
+  const attempt = ++roomAttempt;
+  setRabbitMode('online');
+  phase = 'lobby';
+  const status = document.getElementById('rabbitRoomStatus');
+  const invite = document.getElementById('rabbitInvite');
+  invite.classList.add('hidden');
+  document.getElementById('setupScreen').classList.add('hidden');
+  document.getElementById('lobbyScreen').classList.remove('hidden');
+  status.textContent = roomId ? 'Joining room…' : 'Creating room…';
+  try {
+    const [, config] = await Promise.all([loadRabbitPeer(), fetchIceServers()]);
+    if (attempt !== roomAttempt) return;
+    const host = !roomId;
+    const session = host ? new Peer('rabbit-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), n=>n.toString(16).padStart(2,'0')).join(''), {config}) : new Peer({config});
+    peer = session;
+    function connect(channel) {
+      if (conn || peer !== session) { channel.close(); return; }
+      conn = channel;
+      channel.on('open', () => {
+        if (peer !== session) return;
+        if (host) {
+          myPlayer = 1;
+          channel.send({type:'start',gameMode:'rabbit',guestPlayer:2,variant});
+          startRabbit();
+        }
+      });
+      channel.on('data', data => {
+        if (peer !== session || !data) return;
+        if (phase === 'lobby' && !host && data.type === 'start' && data.gameMode === 'rabbit' && data.guestPlayer === 2 && ['turn','parallel'].includes(data.variant)) {
+          setOthelloVariant(data.variant);
+          myPlayer = data.guestPlayer;
+          return startRabbit();
+        }
+        if (rabbit && ['rabbit-rematch','rabbit-reveal','rabbit-lock','othello-turn'].includes(data.type)) receiveRabbitMove(data);
+      });
+      channel.on('close', () => {
+        if (peer !== session) return;
+        conn = null;
+        if (phase === 'lobby') { status.textContent = 'Opponent left the room.'; return; }
+        if (phase === 'over') {
+          const action = document.getElementById('rabbitAction');
+          action.disabled = true; action.textContent = 'Opponent left';
+        } else stopRabbitOnline('Opponent disconnected.');
+      });
+    }
+    session.on('connection', connect);
+    session.on('open', id => {
+      if (peer !== session) return;
+      if (!host) return connect(session.connect(roomId,{reliable:true}));
+      const link = new URL(location.href);
+      link.hash = 'room=' + id;
+      document.getElementById('roomLink').value = link.href;
+      document.getElementById('rabbitCopy').textContent = 'Copy link';
+      invite.classList.remove('hidden');
+      status.textContent = 'Share this link with your opponent.';
+    });
+    session.on('error', error => {
+      if (peer !== session) return;
+      if (phase === 'lobby') status.textContent = 'Could not connect. ' + error.message;
+      else if (phase === 'rabbit') stopRabbitOnline('Connection interrupted. ' + error.message);
+    });
+  } catch (error) {
+    if (attempt === roomAttempt) status.textContent = 'Could not open the room. ' + error.message;
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const roomId = new URLSearchParams(location.hash.slice(1)).get('room');
+  if (roomId) openRabbitRoom(roomId);
+});
+let rabbitIncoming = Promise.resolve();
+
+function rabbitCoord(cell) {
+  const size = variant === 'turn' ? OthelloTurn.SIZE : OrangeRabbit.SIZE;
+  return String.fromCharCode(65 + cell % size) + (1 + Math.floor(cell / size));
+}
+
+function startRabbit() {
+  phase = 'rabbit';
+  matchNumber++;
+  const turn = variant === 'turn';
+  rabbit = {
+    board: turn ? OthelloTurn.initial() : OrangeRabbit.initial(), round: 1, player: turn || mode === 'local' ? 1 : myPlayer, finished: false,
+    selected: null, picks: {}, handoff: false, last: turn ? 'Amber goes first. Lit squares show legal moves.' : 'You each have two stones. Pick any empty spot, even if it catches nothing.', landed: [], flipped: [], wire: {}
+  };
+  document.getElementById('setupScreen').classList.add('hidden');
+  document.getElementById('lobbyScreen').classList.add('hidden');
+  document.getElementById('rabbitScreen').classList.remove('hidden');
+  renderRabbit();
+}
+
+function rabbitCanPick() {
+  if (variant === 'turn') return phase === 'rabbit' && (mode === 'local' || rabbit.player === myPlayer);
+  return phase === 'rabbit' && !rabbit.handoff && rabbit.picks[rabbit.player] == null;
+}
+
+function renderRabbit() {
+  const { board, player, selected, handoff, round, last } = rabbit;
+  const scores = [1, 2].map(side => board.filter(owner => owner === side).length);
+  const full = rabbit.finished;
+  const turn = variant === 'turn';
+  const legalMoves = turn && !full ? OthelloTurn.legal(board, player) : [];
+  const preview = selected == null ? [] : (turn ? OthelloTurn : OrangeRabbit).captures(board, selected, player);
+  const pickable = rabbitCanPick();
+  document.getElementById('rabbitRound').textContent = full ? 'Final score' : (turn ? 'Turn ' : 'Round ') + round;
+  document.getElementById('rabbitAmber').textContent = scores[0];
+  document.getElementById('rabbitJade').textContent = scores[1];
+  document.getElementById('rabbitLast').textContent = last;
+  const grid = document.getElementById('rabbitBoard');
+  grid.style.setProperty('--board-size', turn ? OthelloTurn.SIZE : OrangeRabbit.SIZE);
+  const focusCell = grid.contains(document.activeElement) ? document.activeElement.dataset.cell : null;
+  grid.replaceChildren(...board.map((owner, cell) => {
+    const tile = document.createElement('button');
+    tile.dataset.cell = cell;
+    const chosen = cell === selected;
+    const color = rabbitNames[chosen ? player : owner].toLowerCase();
+    tile.className = 'rabbitCell ' + color;
+    tile.classList.toggle('selected', chosen);
+    tile.classList.toggle('preview', preview.includes(cell));
+    tile.classList.toggle('landed', rabbit.landed.includes(cell));
+    tile.classList.toggle('flipped', rabbit.flipped.includes(cell));
+    const legalSquare = !turn || legalMoves.includes(cell);
+    tile.disabled = !!owner || !pickable || !legalSquare;
+    tile.classList.toggle('legal', turn && legalSquare);
+    tile.classList.toggle('unavailable', turn && !legalSquare && !owner);
+    const label = rabbitCoord(cell);
+    tile.setAttribute('aria-label', label + ', ' + rabbitNames[owner] + (turn && legalSquare ? ', legal move' : ''));
+    tile.setAttribute('aria-pressed', String(chosen));
+    const marker = document.createElement(owner || chosen ? 'i' : 'small');
+    if (!owner && !chosen) marker.textContent = label;
+    tile.appendChild(marker);
+    tile.onclick = () => {
+      rabbit.selected = cell;
+      renderRabbit();
+    };
+    return tile;
+  }));
+  if (focusCell != null) grid.children[focusCell]?.focus({ preventScroll: true });
+  const action = document.getElementById('rabbitAction');
+  const prompt = document.getElementById('rabbitPrompt');
+  action.hidden = false;
+  action.disabled = !full && !handoff && (selected == null || !pickable);
+  if (full) {
+    prompt.textContent = scores[0] === scores[1] ? 'Draw.' : rabbitNames[scores[0] > scores[1] ? 1 : 2] + ' wins.';
+    action.textContent = rabbit.wantsRematch ? 'Waiting for rematch' : rabbit.peerWantsRematch ? 'Accept rematch' : 'Play again';
+    action.disabled = !!rabbit.wantsRematch;
+  } else if (turn) {
+    prompt.textContent = !pickable ? 'Waiting for ' + rabbitNames[player] + '.' : selected == null
+      ? rabbitNames[player] + ', choose a lit square.' : rabbitCoord(selected) + ' flips ' + preview.length + (preview.length === 1 ? ' stone.' : ' stones.');
+    action.textContent = !pickable ? 'Waiting' : selected == null ? 'Play move' : 'Play ' + rabbitCoord(selected);
+  } else if (handoff) {
+    prompt.textContent = 'Move hidden. Pass the board to ' + rabbitNames[player] + '.';
+    action.textContent = 'Ready for ' + rabbitNames[player];
+  } else if (!pickable) {
+    prompt.textContent = 'Move locked. Waiting for your opponent.';
+    action.textContent = 'Locked';
+  } else {
+    prompt.textContent = selected == null ? rabbitNames[player] + ', choose an empty square.' :
+      rabbitCoord(selected) + (preview.length ? ' could flip ' + preview.length + (preview.length === 1 ? ' stone.' : ' stones.') : ' is your pick. If you both pick it, it becomes a rock.');
+    action.textContent = selected == null ? 'Lock move' : 'Lock ' + rabbitCoord(selected);
+  }
+}
+
+function rabbitFlipSummary(flips) {
+  const captures = flips.flatMap((cells, side) => cells.length ? [rabbitNames[side + 1] + ' flipped ' + cells.length] : []);
+  return captures.length ? captures.join(', ') + '.' : 'Both placed a stone.';
+}
+
+function finishRabbitRound() {
+  const { 1: a, 2: b } = rabbit.picks;
+  const result = OrangeRabbit.resolve(rabbit.board, a, b);
+  rabbit.board = result.board;
+  rabbit.landed = [a, b];
+  rabbit.flipped = result.flips.flat();
+  rabbit.last = a === b ? 'Both chose ' + rabbitCoord(a) + '. It became a rock.' :
+    'Amber ' + rabbitCoord(a) + ' · Jade ' + rabbitCoord(b) + '. ' + rabbitFlipSummary(result.flips);
+  const empty = rabbit.board.indexOf(0);
+  if (empty >= 0 && empty === rabbit.board.lastIndexOf(0)) {
+    rabbit.board = OrangeRabbit.resolve(rabbit.board, empty, empty).board;
+    rabbit.last += ' Last square ' + rabbitCoord(empty) + ' became a rock.';
+  }
+  if (!rabbit.board.includes(0)) { rabbit.finished = true; phase = 'over'; }
+  rabbit.round++;
+  rabbit.selected = null;
+  rabbit.picks = {};
+  rabbit.wire = {};
+  renderRabbit();
+}
+
+function playOthelloTurn(cell) {
+  const player = rabbit.player;
+  const result = OthelloTurn.play(rabbit.board, cell, player);
+  rabbit.board = result.board;
+  rabbit.selected = null;
+  rabbit.flipped = result.flips;
+  rabbit.landed = [cell];
+  rabbit.round++;
+  rabbit.last = rabbitNames[player] + ' played ' + rabbitCoord(cell) + ' and flipped ' + result.flips.length + (result.flips.length === 1 ? ' stone.' : ' stones.');
+  if (result.passed) rabbit.last += ' ' + rabbitNames[result.passed] + ' has no move and passes.';
+  if (!result.next) {
+    rabbit.finished = true;
+    phase = 'over';
+    rabbit.last += ' Neither player has a move.';
+  } else rabbit.player = result.next;
+  renderRabbit();
+  if (phase === 'rabbit' && mode === 'cpu' && rabbit.player !== myPlayer) {
+    const game = rabbit;
+    const round = game.round;
+    setTimeout(() => {
+      if (rabbit !== game || phase !== 'rabbit' || game.round !== round) return;
+      playOthelloTurn(OthelloTurn.choose(game.board, game.player, cpuDifficulty));
+    }, 250);
+  }
+}
+
+function rabbitAction() {
+  if (phase === 'over' && rabbit.finished) {
+    if (mode !== 'online') return startRabbit();
+    if (!conn || rabbit.wantsRematch) return;
+    rabbit.wantsRematch = true;
+    conn.send({ type: 'rabbit-rematch', match: matchNumber, variant });
+    return rabbit.peerWantsRematch ? startRabbit() : renderRabbit();
+  }
+  if (phase !== 'rabbit') return;
+  if (rabbit.handoff) {
+    rabbit.handoff = false;
+    return renderRabbit();
+  }
+  if (!rabbitCanPick() || rabbit.selected == null) return;
+  const player = rabbit.player;
+  if (variant === 'turn') {
+    const cell = rabbit.selected;
+    if (!OthelloTurn.legal(rabbit.board, player).includes(cell)) return;
+    if (mode === 'online') {
+      if (!conn?.open) return;
+      conn.send({ type: 'othello-turn', match: matchNumber, round: rabbit.round, player, cell });
+    }
+    return playOthelloTurn(cell);
+  }
+  rabbit.picks[player] = rabbit.selected;
+  rabbit.selected = null;
+  if (mode === 'online') {
+    renderRabbit();
+    return lockRabbitMove(rabbit);
+  }
+  const opponent = otherPlayer(player);
+  if (mode === 'cpu') rabbit.picks[opponent] = OrangeRabbit.choose(rabbit.board, opponent, cpuDifficulty);
+  if (rabbit.picks[opponent] != null) return finishRabbitRound();
+  rabbit.player = opponent;
+  rabbit.handoff = true;
+  renderRabbit();
+}
+
+async function rabbitDigest(round, cell, salt) {
+  const bytes = new TextEncoder().encode([round, cell, salt].join('/'));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function revealRabbitWhenLocked() {
+  const wire = rabbit.wire;
+  if (!wire.sentLock || !wire.peerHash || wire.sentReveal) return;
+  wire.sentReveal = true;
+  conn.send({ type: 'rabbit-reveal', round: rabbit.round, cell: rabbit.picks[myPlayer], salt: wire.salt });
+}
+
+async function lockRabbitMove(game) {
+  const wire = game.wire;
+  try {
+    wire.salt = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('.');
+    const hash = await rabbitDigest(game.round, game.picks[myPlayer], wire.salt);
+    if (game !== rabbit || phase !== 'rabbit') return;
+    conn.send({ type: 'rabbit-lock', round: game.round, hash });
+    wire.sentLock = true;
+    revealRabbitWhenLocked();
+  } catch {
+    stopRabbitOnline('Could not lock the move. Online play needs a secure connection.');
+  }
+}
+
+function stopRabbitOnline(message) {
+  phase = 'over';
+  document.getElementById('rabbitPrompt').textContent = message;
+  document.getElementById('rabbitAction').hidden = true;
+}
+
+function receiveRabbitMove(data) {
+  const connection = conn;
+  rabbitIncoming = rabbitIncoming.then(() => {
+    if (connection && conn === connection) return applyRabbitMessage(rabbit, data);
+  });
+  return rabbitIncoming;
+}
+
+async function applyRabbitMessage(game, data) {
+  if (data.type === 'rabbit-rematch' && phase === 'over' && game.finished && data.variant === variant && data.match === matchNumber) {
+    game.peerWantsRematch = true;
+    return game.wantsRematch ? startRabbit() : renderRabbit();
+  }
+  if (phase !== 'rabbit') return;
+  if (data.round !== game.round) return;
+  if (variant === 'turn') {
+    if (data.type !== 'othello-turn' || data.match !== matchNumber || data.player !== otherPlayer(myPlayer) || game.player !== data.player) return;
+    if (!OthelloTurn.legal(game.board, data.player).includes(data.cell)) return stopRabbitOnline('Opponent sent an illegal move.');
+    return playOthelloTurn(data.cell);
+  }
+  if (data.type !== 'rabbit-lock' && data.type !== 'rabbit-reveal') return;
+  const wire = game.wire;
+  if (data.type === 'rabbit-lock') {
+    if (wire.peerHash || !/^[0-9a-f]{64}$/.test(data.hash)) return;
+    wire.peerHash = data.hash;
+    return revealRabbitWhenLocked();
+  }
+  if (!wire.sentReveal || wire.verifying) return;
+  wire.verifying = true;
+  try {
+    if (!Number.isInteger(data.cell) || game.board[data.cell] !== 0 || typeof data.salt !== 'string' ||
+        await rabbitDigest(game.round, data.cell, data.salt) !== wire.peerHash) {
+      return stopRabbitOnline('The revealed move did not match the locked move.');
+    }
+    if (rabbit !== game || phase !== 'rabbit') return;
+    game.picks[otherPlayer(myPlayer)] = data.cell;
+    finishRabbitRound();
+  } catch {
+    stopRabbitOnline('Could not verify the revealed move.');
+  }
+}
+
+</script>
+</body>
+</html>
